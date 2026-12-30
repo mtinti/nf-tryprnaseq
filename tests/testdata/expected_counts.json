@@ -1,0 +1,120 @@
+{
+  "checksums": {
+    "ont_long.fastq.gz": "646741da286eee61584ca31e9b53e7e6",
+    "pe_lane1_R1.fastq.gz": "94f001270eb9c572a5d15f9aaa5df1b3",
+    "pe_lane1_R2.fastq.gz": "fed59d61a43cf0c2e12b0947d96576a2",
+    "pe_lane2_R1.fastq.gz": "6cbd2108ed4c18502a265f6c73d140e9",
+    "pe_lane2_R2.fastq.gz": "ec3879f1ffe0a80a6220b465a849dec3",
+    "pe_rev_R1.fastq.gz": "afcd1a4cdf3a1f3082bd7c1502d1f2cf",
+    "pe_rev_R2.fastq.gz": "0d5b093b8cf57e6e2cc2de5388256424",
+    "se_fwd.fastq.gz": "c7a1d384343eb02df137714ebf49311b"
+  },
+  "samples": {
+    "PE_REV": {
+      "all": {
+        "gene1": 10,
+        "gene2": 8,
+        "gene3": 4,
+        "gene4_rev": 12,
+        "vsg_pair_sum": 10,
+        "gene5_sl": 6
+      },
+      "unique": {
+        "gene1": 10,
+        "gene2": 8,
+        "gene3": 4,
+        "gene4_rev": 12,
+        "vsgA": 0,
+        "vsgB": 0,
+        "gene5_sl": 6
+      },
+      "dedup_unique": {
+        "gene1": 5,
+        "gene2": 4,
+        "gene3": 2,
+        "gene4_rev": 6,
+        "vsgA": 0,
+        "vsgB": 0,
+        "gene5_sl": 6
+      }
+    },
+    "PE_MERGED": {
+      "all": {
+        "gene1": 20,
+        "gene2": 16,
+        "gene3": 8,
+        "gene4_rev": 24,
+        "vsg_pair_sum": 20,
+        "gene5_sl": 12
+      },
+      "unique": {
+        "gene1": 20,
+        "gene2": 16,
+        "gene3": 8,
+        "gene4_rev": 24,
+        "vsgA": 0,
+        "vsgB": 0,
+        "gene5_sl": 12
+      }
+    },
+    "SE_FWD": {
+      "all": {
+        "gene1": 10,
+        "gene2": 8,
+        "gene3": 4,
+        "gene4_rev": 12,
+        "vsg_pair_sum": 10,
+        "gene5_sl": 6
+      },
+      "unique": {
+        "gene1": 10,
+        "gene2": 8,
+        "gene3": 4,
+        "gene4_rev": 12,
+        "vsgA": 0,
+        "vsgB": 0,
+        "gene5_sl": 6
+      }
+    },
+    "ONT_LONG": {
+      "all": {
+        "gene1": 10,
+        "gene2": 8,
+        "gene3": 4,
+        "gene4_rev": 12,
+        "vsg_pair_sum": 10,
+        "gene5_sl": 6
+      },
+      "unique": {
+        "gene1": 10,
+        "gene2": 8,
+        "gene3": 4,
+        "gene4_rev": 12,
+        "vsgA": 0,
+        "vsgB": 0,
+        "gene5_sl": 6
+      }
+    },
+    "SRA_TEST": {
+      "accession": "SRR35542580",
+      "all": {
+        "gene1": 10,
+        "gene2": 8,
+        "gene3": 2,
+        "gene4_rev": 0,
+        "vsgA": 0,
+        "vsgB": 0,
+        "gene5_sl": 0
+      },
+      "unique": {
+        "gene1": 10,
+        "gene2": 8,
+        "gene3": 2,
+        "gene4_rev": 0,
+        "vsgA": 0,
+        "vsgB": 0,
+        "gene5_sl": 0
+      }
+    }
+  }
+}

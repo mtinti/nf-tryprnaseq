@@ -1,7 +1,11 @@
 .nextflow*
+.nf-test/
+.nf-test.log
 work/
 data/
 results/
+review/
+tests/local_only/
 .DS_Store
 testing/
 testing*

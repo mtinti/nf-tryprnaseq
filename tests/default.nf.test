@@ -1,34 +1,186 @@
 nextflow_pipeline {
 
-    name "Test pipeline"
+    name "Test mtinti/tryprnaseq ground-truth synthetic suite"
     script "../main.nf"
     tag "pipeline"
 
-    test("-profile test") {
+    // Helper closure to parse a merged counts/TPM TSV into Map<sample, Map<gene_id, Double>>
+    def parseMatrix = { File tsv ->
+        def lines = tsv.readLines().findAll { it.trim() }
+        def header = lines[0].split('\t')
+        def samples = header[6..-1]
+        def result = [:].withDefault { [:] }
+        lines.drop(1).each { line ->
+            def cols = line.split('\t')
+            def gid = cols[0]
+            samples.eachWithIndex { s, idx ->
+                result[s][gid] = cols[6 + idx].toDouble()
+            }
+        }
+        return result
+    }
+
+    test("Full synthetic suite - GTF (PE, 2-lane merge, SE, ONT, paralogs, SL, QC, bigWig, MultiQC)") {
 
         when {
             params {
-                outdir = "$outputDir"
+                outdir              = "$outputDir"
+                input               = "${projectDir}/tests/testdata/samplesheet_test.csv"
+                fasta               = "${projectDir}/tests/testdata/genome/genome.fa"
+                gtf                 = "${projectDir}/tests/testdata/genome/annotation.gtf"
+                gff                 = null
+                feature_type        = 'CDS'
+                attribute_type      = 'gene_id'
+                min_mapping_quality = 2
+                remove_duplicates   = false
+                coverage_bin_size   = 10
+                save_bam            = true
             }
         }
 
         then {
-            // stable_name: All files + folders in ${params.outdir}/ with a stable name
-            def stable_name = getAllFilesFromDir(params.outdir, relative: true, includeDir: true, ignore: ['pipeline_info/*.{html,json,txt}'])
-            // stable_path: All files in ${params.outdir}/ with stable content
-            def stable_path = getAllFilesFromDir(params.outdir, ignoreFile: 'tests/.nftignore')
+            assert workflow.success
+
+            def allCountsFile    = file("$outputDir/counts/all_counts_matrix.tsv")
+            def uniqueCountsFile = file("$outputDir/counts/unique_counts_matrix.tsv")
+            def allTpmFile       = file("$outputDir/counts/all_tpm_matrix.tsv")
+
+            assert allCountsFile.exists()
+            assert uniqueCountsFile.exists()
+            assert allTpmFile.exists()
+
+            def allC = parseMatrix(allCountsFile)
+            def uniC = parseMatrix(uniqueCountsFile)
+            def tpm  = parseMatrix(allTpmFile)
+
             assertAll(
-                { assert workflow.success},
-                { assert snapshot(
-                    // Number of successful tasks
-                    workflow.trace.succeeded().size(),
-                    // pipeline versions.yml file for multiqc from which Nextflow version is removed because we test pipelines on multiple Nextflow versions
-                    removeNextflowVersion("$outputDir/pipeline_info/tryprnaseq_software_mqc_versions.yml"),
-                    // All stable path name, with a relative path
-                    stable_name,
-                    // All files with stable contents
-                    stable_path
-                ).match() }
+                // 1) Paired-end reverse-stranded: unique genes, minus-strand gene4_rev, 5' SL gene5_sl, identical paralogs vsgA/vsgB
+                { assert allC['PE_REV']['gene1'] == 10 },
+                { assert allC['PE_REV']['gene2'] == 8 },
+                { assert allC['PE_REV']['gene3'] == 4 },
+                { assert allC['PE_REV']['gene4_rev'] == 12 },
+                { assert (allC['PE_REV']['vsgA'] + allC['PE_REV']['vsgB']) == 10 },
+                { assert allC['PE_REV']['gene5_sl'] == 6 },
+                { assert uniC['PE_REV']['gene1'] == 10 },
+                { assert uniC['PE_REV']['gene4_rev'] == 12 },
+                { assert uniC['PE_REV']['vsgA'] == 0 },
+                { assert uniC['PE_REV']['vsgB'] == 0 },
+                { assert uniC['PE_REV']['gene5_sl'] == 6 },
+
+                // 2) Two-lane technical replicate merge -> exact 2x counts
+                { assert allC['PE_MERGED']['gene1'] == 20 },
+                { assert allC['PE_MERGED']['gene2'] == 16 },
+                { assert allC['PE_MERGED']['gene3'] == 8 },
+                { assert allC['PE_MERGED']['gene4_rev'] == 24 },
+                { assert (allC['PE_MERGED']['vsgA'] + allC['PE_MERGED']['vsgB']) == 20 },
+                { assert allC['PE_MERGED']['gene5_sl'] == 12 },
+                { assert uniC['PE_MERGED']['vsgA'] == 0 },
+                { assert uniC['PE_MERGED']['vsgB'] == 0 },
+
+                // 3) Single-end forward-stranded
+                { assert allC['SE_FWD']['gene1'] == 10 },
+                { assert allC['SE_FWD']['gene2'] == 8 },
+                { assert allC['SE_FWD']['gene3'] == 4 },
+                { assert allC['SE_FWD']['gene4_rev'] == 12 },
+                { assert (allC['SE_FWD']['vsgA'] + allC['SE_FWD']['vsgB']) == 10 },
+                { assert allC['SE_FWD']['gene5_sl'] == 6 },
+                { assert uniC['SE_FWD']['vsgA'] == 0 },
+                { assert uniC['SE_FWD']['vsgB'] == 0 },
+
+                // 4) Nanopore long reads (minimap2 + featureCounts -L --primary)
+                { assert allC['ONT_LONG']['gene1'] == 10 },
+                { assert allC['ONT_LONG']['gene2'] == 8 },
+                { assert allC['ONT_LONG']['gene3'] == 4 },
+                { assert allC['ONT_LONG']['gene4_rev'] == 12 },
+                { assert (allC['ONT_LONG']['vsgA'] + allC['ONT_LONG']['vsgB']) == 10 },
+                { assert allC['ONT_LONG']['gene5_sl'] == 6 },
+                { assert uniC['ONT_LONG']['vsgA'] == 0 },
+                { assert uniC['ONT_LONG']['vsgB'] == 0 },
+
+                // 5) TPM normalization sums to 1,000,000 per sample
+                {
+                    ['PE_REV', 'PE_MERGED', 'SE_FWD', 'ONT_LONG'].each { s ->
+                        def sumTpm = tpm[s].values().sum()
+                        assert Math.abs(sumTpm - 1_000_000.0) < 1.0 : "Expected TPM sum ~1e6 for ${s}, got ${sumTpm}"
+                    }
+                },
+
+                // 6) Per-lane QC preserved for merged run_tag + samtools QC + bigWigs + MultiQC + versions
+                { assert file("$outputDir/qc/fastp/PE_MERGED_T1.fastp.json").exists() },
+                { assert file("$outputDir/qc/fastp/PE_MERGED_T2.fastp.json").exists() },
+                { assert file("$outputDir/qc/bowtie2/PE_MERGED_T1.bowtie2.log").exists() },
+                { assert file("$outputDir/qc/bowtie2/PE_MERGED_T2.bowtie2.log").exists() },
+                { assert file("$outputDir/qc/samtools/flagstat/PE_REV.flagstat").exists() },
+                { assert file("$outputDir/qc/samtools/flagstat/ONT_LONG.flagstat").exists() },
+                { assert file("$outputDir/qc/samtools/stats/PE_REV.stats").exists() },
+                { assert file("$outputDir/qc/md5/PE_REV.md5.verified").exists() },
+                { assert file("$outputDir/coverage/all/PE_REV_all.bigWig").size() > 0 },
+                { assert file("$outputDir/coverage/unique/PE_REV_unique.bigWig").size() > 0 },
+                { assert file("$outputDir/coverage/all/ONT_LONG_all.bigWig").size() > 0 },
+                { assert file("$outputDir/multiqc/multiqc_report.html").exists() },
+                { assert file("$outputDir/pipeline_info/tryprnaseq_software_mqc_versions.yml").exists() }
+            )
+        }
+    }
+
+    test("Duplicate removal removes exact coordinate duplicates (--remove_duplicates true)") {
+
+        when {
+            params {
+                outdir              = "$outputDir"
+                input               = "${projectDir}/tests/testdata/samplesheet_test.csv"
+                fasta               = "${projectDir}/tests/testdata/genome/genome.fa"
+                gtf                 = "${projectDir}/tests/testdata/genome/annotation.gtf"
+                gff                 = null
+                remove_duplicates   = true
+                skip_coverage       = true
+                skip_multiqc        = true
+            }
+        }
+
+        then {
+            assert workflow.success
+            def uniC = parseMatrix(file("$outputDir/counts/unique_counts_matrix.tsv"))
+
+            assertAll(
+                { assert uniC['PE_REV']['gene1'] == 5 },
+                { assert uniC['PE_REV']['gene2'] == 4 },
+                { assert uniC['PE_REV']['gene3'] == 2 },
+                { assert uniC['PE_REV']['gene4_rev'] == 6 },
+                { assert uniC['PE_REV']['vsgA'] == 0 },
+                { assert uniC['PE_REV']['vsgB'] == 0 },
+                { assert uniC['PE_REV']['gene5_sl'] == 6 }
+            )
+        }
+    }
+
+    test("GFF3 auto-conversion via gffread produces identical counts for Illumina and Nanopore") {
+
+        when {
+            params {
+                outdir              = "$outputDir"
+                input               = "${projectDir}/tests/testdata/samplesheet_test.csv"
+                fasta               = "${projectDir}/tests/testdata/genome/genome.fa"
+                gtf                 = null
+                gff                 = "${projectDir}/tests/testdata/genome/annotation.gff3"
+                skip_coverage       = true
+                skip_multiqc        = true
+            }
+        }
+
+        then {
+            assert workflow.success
+            def allC = parseMatrix(file("$outputDir/counts/all_counts_matrix.tsv"))
+            def uniC = parseMatrix(file("$outputDir/counts/unique_counts_matrix.tsv"))
+
+            assertAll(
+                { assert allC['PE_REV']['gene1'] == 10 },
+                { assert allC['PE_REV']['gene4_rev'] == 12 },
+                { assert (allC['PE_REV']['vsgA'] + allC['PE_REV']['vsgB']) == 10 },
+                { assert uniC['PE_REV']['vsgA'] == 0 },
+                { assert allC['ONT_LONG']['gene1'] == 10 },
+                { assert allC['ONT_LONG']['gene4_rev'] == 12 },
+                { assert uniC['ONT_LONG']['vsgA'] == 0 }
             )
         }
     }

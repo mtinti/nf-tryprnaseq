@@ -1,0 +1,31 @@
+##gff-version 3
+##sequence-region test_genome 1 5000
+##sequence-region test_chr2 1 6000
+test_genome	TriTrypDB_Synthetic	gene	11	500	.	+	.	ID=gene1;description=synthetic_gene1;ebi_biotype=protein_coding
+test_genome	TriTrypDB_Synthetic	mRNA	11	500	.	+	.	ID=gene1:mRNA;Parent=gene1;gene_id=gene1
+test_genome	TriTrypDB_Synthetic	exon	11	500	.	+	.	ID=exon_gene1-E1;Parent=gene1:mRNA;gene_id=gene1
+test_genome	TriTrypDB_Synthetic	CDS	11	500	.	+	0	ID=gene1-CDS1;Parent=gene1:mRNA;gene_id=gene1
+test_genome	TriTrypDB_Synthetic	gene	2001	2500	.	+	.	ID=gene2;description=synthetic_gene2;ebi_biotype=protein_coding
+test_genome	TriTrypDB_Synthetic	mRNA	2001	2500	.	+	.	ID=gene2:mRNA;Parent=gene2;gene_id=gene2
+test_genome	TriTrypDB_Synthetic	exon	2001	2500	.	+	.	ID=exon_gene2-E1;Parent=gene2:mRNA;gene_id=gene2
+test_genome	TriTrypDB_Synthetic	CDS	2001	2500	.	+	0	ID=gene2-CDS1;Parent=gene2:mRNA;gene_id=gene2
+test_genome	TriTrypDB_Synthetic	gene	4001	4500	.	+	.	ID=gene3;description=synthetic_gene3;ebi_biotype=protein_coding
+test_genome	TriTrypDB_Synthetic	mRNA	4001	4500	.	+	.	ID=gene3:mRNA;Parent=gene3;gene_id=gene3
+test_genome	TriTrypDB_Synthetic	exon	4001	4500	.	+	.	ID=exon_gene3-E1;Parent=gene3:mRNA;gene_id=gene3
+test_genome	TriTrypDB_Synthetic	CDS	4001	4500	.	+	0	ID=gene3-CDS1;Parent=gene3:mRNA;gene_id=gene3
+test_chr2	TriTrypDB_Synthetic	gene	101	700	.	-	.	ID=gene4_rev;description=synthetic_gene4_rev;ebi_biotype=protein_coding
+test_chr2	TriTrypDB_Synthetic	mRNA	101	700	.	-	.	ID=gene4_rev:mRNA;Parent=gene4_rev;gene_id=gene4_rev
+test_chr2	TriTrypDB_Synthetic	exon	101	700	.	-	.	ID=exon_gene4_rev-E1;Parent=gene4_rev:mRNA;gene_id=gene4_rev
+test_chr2	TriTrypDB_Synthetic	CDS	101	700	.	-	0	ID=gene4_rev-CDS1;Parent=gene4_rev:mRNA;gene_id=gene4_rev
+test_chr2	TriTrypDB_Synthetic	gene	1501	2100	.	+	.	ID=vsgA;description=synthetic_vsgA;ebi_biotype=protein_coding
+test_chr2	TriTrypDB_Synthetic	mRNA	1501	2100	.	+	.	ID=vsgA:mRNA;Parent=vsgA;gene_id=vsgA
+test_chr2	TriTrypDB_Synthetic	exon	1501	2100	.	+	.	ID=exon_vsgA-E1;Parent=vsgA:mRNA;gene_id=vsgA
+test_chr2	TriTrypDB_Synthetic	CDS	1501	2100	.	+	0	ID=vsgA-CDS1;Parent=vsgA:mRNA;gene_id=vsgA
+test_chr2	TriTrypDB_Synthetic	gene	3501	4100	.	+	.	ID=vsgB;description=synthetic_vsgB;ebi_biotype=protein_coding
+test_chr2	TriTrypDB_Synthetic	mRNA	3501	4100	.	+	.	ID=vsgB:mRNA;Parent=vsgB;gene_id=vsgB
+test_chr2	TriTrypDB_Synthetic	exon	3501	4100	.	+	.	ID=exon_vsgB-E1;Parent=vsgB:mRNA;gene_id=vsgB
+test_chr2	TriTrypDB_Synthetic	CDS	3501	4100	.	+	0	ID=vsgB-CDS1;Parent=vsgB:mRNA;gene_id=vsgB
+test_chr2	TriTrypDB_Synthetic	gene	4801	5400	.	+	.	ID=gene5_sl;description=synthetic_gene5_sl;ebi_biotype=protein_coding
+test_chr2	TriTrypDB_Synthetic	mRNA	4801	5400	.	+	.	ID=gene5_sl:mRNA;Parent=gene5_sl;gene_id=gene5_sl
+test_chr2	TriTrypDB_Synthetic	exon	4801	5400	.	+	.	ID=exon_gene5_sl-E1;Parent=gene5_sl:mRNA;gene_id=gene5_sl
+test_chr2	TriTrypDB_Synthetic	CDS	4801	5400	.	+	0	ID=gene5_sl-CDS1;Parent=gene5_sl:mRNA;gene_id=gene5_sl

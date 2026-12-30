@@ -76,10 +76,11 @@ jobs:
           - isMain: false
             profile: "singularity"
         NXF_VER:
-          - "24.10.5"
+          - "25.04.7"
           - "latest-everything"
     env:
       NXF_ANSI_LOG: false
+      NXF_VERSION: ${{ matrix.NXF_VER }}
       TOTAL_SHARDS: ${{ needs.nf-test-changes.outputs.total_shards }}
 
     steps:
@@ -97,6 +98,7 @@ jobs:
           profile: ${{ matrix.profile }}
           shard: ${{ matrix.shard }}
           total_shards: ${{ env.TOTAL_SHARDS }}
+          paths: "tests/default.nf.test"
 
       - name: Report test status
         if: ${{ always() }}

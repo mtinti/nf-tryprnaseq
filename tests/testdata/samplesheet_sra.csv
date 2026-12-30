@@ -1,0 +1,2 @@
+sample,fastq_1,fastq_2,read_type,strandedness,md5_1,md5_2
+SRA_TEST,SRR35542580,,paired,unstranded,,

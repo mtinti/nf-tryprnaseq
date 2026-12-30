@@ -1,0 +1,56 @@
+nextflow_pipeline {
+
+    name "Test NCBI SRA download end-to-end (SRR35542580)"
+    script "../main.nf"
+    tag "pipeline"
+    tag "sra"
+
+    def parseMatrix = { File tsv ->
+        def lines = tsv.readLines().findAll { it.trim() }
+        def header = lines[0].split('\t')
+        def samples = header[6..-1]
+        def result = [:].withDefault { [:] }
+        lines.drop(1).each { line ->
+            def cols = line.split('\t')
+            def gid = cols[0]
+            samples.eachWithIndex { s, idx ->
+                result[s][gid] = cols[6 + idx].toDouble()
+            }
+        }
+        return result
+    }
+
+    test("Download SRR35542580 via sratools/prefetch + fasterqdump and assert exact counts") {
+
+        when {
+            params {
+                outdir        = "$outputDir"
+                input         = "${projectDir}/tests/testdata/samplesheet_sra.csv"
+                fasta         = "${projectDir}/tests/testdata/genome/genome.fa"
+                gtf           = "${projectDir}/tests/testdata/genome/annotation.gtf"
+                gff           = null
+                skip_coverage = true
+                skip_multiqc  = true
+            }
+        }
+
+        then {
+            assert workflow.success
+            def allC = parseMatrix(file("$outputDir/counts/all_counts_matrix.tsv"))
+            def uniC = parseMatrix(file("$outputDir/counts/unique_counts_matrix.tsv"))
+
+            assertAll(
+                { assert allC['SRA_TEST']['gene1'] == 10 },
+                { assert allC['SRA_TEST']['gene2'] == 8 },
+                { assert allC['SRA_TEST']['gene3'] == 2 },
+                { assert allC['SRA_TEST']['gene4_rev'] == 0 },
+                { assert allC['SRA_TEST']['vsgA'] == 0 },
+                { assert allC['SRA_TEST']['vsgB'] == 0 },
+                { assert allC['SRA_TEST']['gene5_sl'] == 0 },
+                { assert uniC['SRA_TEST']['gene1'] == 10 },
+                { assert uniC['SRA_TEST']['gene2'] == 8 },
+                { assert uniC['SRA_TEST']['gene3'] == 2 }
+            )
+        }
+    }
+}
