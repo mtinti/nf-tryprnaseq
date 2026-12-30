@@ -1,15 +1,31 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1540 800" width="1540" height="800">
   <defs>
     <style>
-      .title      { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; font-size: 26px; font-weight: 800; fill: #0F172A; }
-      .subtitle   { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; font-size: 13.5px; font-weight: 500; fill: #475569; }
-      .stage      { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; font-size: 11px; font-weight: 700; letter-spacing: 1.1px; fill: #64748B; }
-      .st-label   { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; font-size: 12px; font-weight: 700; fill: #0F172A; paint-order: stroke; stroke: #F1F5F9; stroke-width: 4.5px; stroke-linejoin: round; }
-      .st-sub     { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; font-size: 10px; font-weight: 500; fill: #475569; paint-order: stroke; stroke: #F1F5F9; stroke-width: 3.5px; stroke-linejoin: round; }
-      .badge-txt  { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; font-size: 12px; font-weight: 700; }
-      .legend-txt { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; font-size: 12px; font-weight: 600; fill: #0F172A; }
-      .line       { fill: none; stroke-width: 7.5; stroke-linecap: round; stroke-linejoin: round; }
-      .line-dash  { fill: none; stroke-width: 3.2; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 7 6; opacity: 0.72; }
+      .title        { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; font-size: 26px; font-weight: 800; fill: #0F172A; }
+      .subtitle     { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; font-size: 13.5px; font-weight: 500; fill: #475569; }
+      .stage        { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; font-size: 11px; font-weight: 700; letter-spacing: 1.1px; fill: #64748B; }
+      .st-label     { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; font-size: 12px; font-weight: 700; fill: #0F172A; paint-order: stroke; stroke: #F1F5F9; stroke-width: 4.5px; stroke-linejoin: round; }
+      .st-sub       { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; font-size: 10px; font-weight: 500; fill: #475569; paint-order: stroke; stroke: #F1F5F9; stroke-width: 3.5px; stroke-linejoin: round; }
+      .badge-txt    { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; font-size: 12px; font-weight: 700; }
+      .legend-txt   { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; font-size: 12px; font-weight: 600; fill: #0F172A; }
+      .line         { fill: none; stroke-width: 7.5; stroke-linecap: round; stroke-linejoin: round; }
+      .flow-overlay { fill: none; stroke: #FFFFFF; stroke-opacity: 0.62; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 10 38; }
+      .flow-fast    { animation: metro-flow 1.4s linear infinite; }
+      .flow-med     { animation: metro-flow 1.8s linear infinite; }
+      .flow-slow    { animation: metro-flow 2.3s linear infinite; }
+      .line-dash    { fill: none; stroke-width: 3.2; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 7 6; opacity: 0.78; animation: dash-flow 1.6s linear infinite; }
+      .line-dash-s  { fill: none; stroke-width: 3.2; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 7 6; opacity: 0.78; }
+      @keyframes metro-flow {
+        from { stroke-dashoffset: 48; }
+        to   { stroke-dashoffset: 0; }
+      }
+      @keyframes dash-flow {
+        from { stroke-dashoffset: 26; }
+        to   { stroke-dashoffset: 0; }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .flow-overlay, .line-dash { animation: none; }
+      }
     </style>
   </defs>
 
@@ -36,61 +52,166 @@
   </g>
 
   <!-- ====================================================================== -->
-  <!-- METRO LINES                                                            -->
+  <!-- METRO LINES (WITH ANIMATED FLOW STREAKS)                               -->
   <!-- ====================================================================== -->
 
-  <!-- REFERENCE PREP LINE (Blue) along bottom y=640; vertical feed rises cleanly at x=492 -->
-  <path class="line" stroke="#2563EB"
-        d="M 96 640 H 472"/>
-  <path class="line-dash" stroke="#2563EB"
-        d="M 472 640 H 480 Q 492 640 492 628 V 262 Q 492 248 506 248 H 566"/>
-  <path class="line-dash" stroke="#2563EB"
-        d="M 492 470 H 566"/>
-  <path class="line-dash" stroke="#2563EB"
-        d="M 480 640 H 1252 Q 1266 640 1266 626 V 206 Q 1266 194 1252 194"/>
+  <!-- REFERENCE PREP LINE (Blue) along bottom y=640; feeds aligners & featureCounts -->
+  <path class="line" stroke="#2563EB" d="M 96 640 H 472"/>
+  <path class="flow-overlay flow-slow" d="M 96 640 H 472"/>
+  <path class="line-dash" stroke="#2563EB" d="M 472 640 H 480 Q 492 640 492 628 V 262 Q 492 248 506 248 H 566"/>
+  <path class="line-dash" stroke="#2563EB" d="M 472 640 H 480 Q 492 640 492 628 V 482 Q 492 470 506 470 H 566"/>
+  <path class="line-dash" stroke="#2563EB" d="M 480 640 H 1252 Q 1266 640 1266 626 V 206 Q 1266 194 1252 194"/>
 
   <!-- MULTIQC METRICS COLLECTOR (Cyan dashed overhead rail y=136 -> right gutter x=1276) -->
-  <path class="line-dash" stroke="#0891B2"
-        d="M 432 248 V 148 Q 432 136 446 136 H 1264 Q 1276 136 1276 148 V 556 Q 1276 568 1290 568 H 1306"/>
+  <path class="line-dash" stroke="#0891B2" d="M 432 248 V 148 Q 432 136 446 136 H 1264 Q 1276 136 1276 148 V 556 Q 1276 568 1290 568 H 1306"/>
   <path class="line-dash" stroke="#0891B2" d="M 566 248 V 136"/>
-  <path class="line-dash" stroke="#0891B2" d="M 804 294 V 136"/>
-  <path class="line-dash" stroke="#0891B2" d="M 1044 194 V 136"/>
+  <path class="line-dash" stroke="#0891B2" d="M 840 294 V 136"/>
+  <path class="line-dash" stroke="#0891B2" d="M 1114 194 V 136"/>
 
   <!-- SRA LINE (Amber) y=178 -> merges cleanly into Illumina (y=248) -->
-  <path class="line" stroke="#D97706"
-        d="M 96 178 H 324 Q 344 178 344 198 V 228 Q 344 248 364 248 H 432"/>
+  <path class="line" stroke="#D97706" d="M 96 178 H 324 Q 344 178 344 198 V 228 Q 344 248 364 248 H 432"/>
+  <path class="flow-overlay flow-fast" d="M 96 178 H 324 Q 344 178 344 198 V 228 Q 344 248 364 248 H 432"/>
 
-  <!-- ILLUMINA PE/SE LINE (Green) y=248 -> merge (666, 344) -> Picard (804, 294) -> Index (904, 344) -->
-  <path class="line" stroke="#16A34A"
-        d="M 96 248 H 600 Q 618 248 628 268 L 646 326 Q 652 344 672 344 H 720
-           Q 738 344 750 326 L 766 306 Q 776 294 794 294 H 840
-           Q 858 294 868 312 L 884 334 Q 892 344 908 344"/>
+  <!-- ILLUMINA PE/SE LINE (Green) y=248 -> merge -> Picard -> Index -->
+  <path class="line" stroke="#16A34A" d="M 96 248 H 600 Q 618 248 628 268 L 646 326 Q 652 344 672 344 H 720 Q 738 344 750 326 L 766 306 Q 776 294 794 294 H 840 Q 858 294 868 312 L 884 334 Q 892 344 908 344"/>
+  <path class="flow-overlay flow-med" d="M 96 248 H 600 Q 618 248 628 268 L 646 326 Q 652 344 672 344 H 720 Q 738 344 750 326 L 766 306 Q 776 294 794 294 H 840 Q 858 294 868 312 L 884 334 Q 892 344 908 344"/>
 
-  <!-- NANOPORE ONT LINE (Purple) y=470 -> merge (666, 366) -> bypass Picard -> Index (904, 366) -->
-  <path class="line" stroke="#7C3AED"
-        d="M 96 470 H 600 Q 618 470 628 450 L 646 384 Q 652 366 672 366 H 908"/>
+  <!-- NANOPORE ONT LINE (Purple) y=470 -> merge -> bypass Picard -> Index -->
+  <path class="line" stroke="#7C3AED" d="M 96 470 H 600 Q 618 470 628 450 L 646 384 Q 652 366 672 366 H 908"/>
+  <path class="flow-overlay flow-med" d="M 96 470 H 600 Q 618 470 628 450 L 646 384 Q 652 366 672 366 H 908"/>
 
   <!-- QUANTIFICATION & COVERAGE LINE (Rose) from Index (904, 344) -->
-  <!-- featureCounts all (y=194) & unique (y=260) -> Matrix + TPM (1204, 194) -->
-  <path class="line" stroke="#E11D48"
-        d="M 908 344 H 954 Q 972 344 972 326 V 212 Q 972 194 990 194 H 1306"/>
-  <path class="line" stroke="#E11D48"
-        d="M 972 260 H 1134 Q 1152 260 1152 242 V 212 Q 1152 194 1170 194"/>
-  <!-- bamCoverage all (y=344) & unique (y=416) -> BigWig Tracks (y=344) -->
-  <path class="line" stroke="#E11D48"
-        d="M 954 344 H 1306"/>
-  <path class="line" stroke="#E11D48"
-        d="M 972 344 V 400 Q 972 416 990 416 H 1174 Q 1192 416 1192 400 V 360 Q 1192 344 1210 344"/>
+  <path class="line" stroke="#E11D48" d="M 908 344 H 954 Q 972 344 972 326 V 212 Q 972 194 990 194 H 1306"/>
+  <path class="flow-overlay flow-med" d="M 908 344 H 954 Q 972 344 972 326 V 212 Q 972 194 990 194 H 1306"/>
+  <path class="line" stroke="#E11D48" d="M 972 260 H 1134 Q 1152 260 1152 242 V 212 Q 1152 194 1170 194"/>
+  <path class="flow-overlay flow-med" d="M 972 260 H 1134 Q 1152 260 1152 242 V 212 Q 1152 194 1170 194"/>
+  <path class="line" stroke="#E11D48" d="M 908 344 H 1306"/>
+  <path class="flow-overlay flow-med" d="M 908 344 H 1306"/>
+  <path class="line" stroke="#E11D48" d="M 972 344 V 400 Q 972 416 990 416 H 1174 Q 1192 416 1192 400 V 360 Q 1192 344 1210 344"/>
+  <path class="flow-overlay flow-med" d="M 972 344 V 400 Q 972 416 990 416 H 1174 Q 1192 416 1192 400 V 360 Q 1192 344 1210 344"/>
 
   <!-- QC & ARCHIVAL LINE (Cyan) from Index (904, 366) -->
-  <!-- BAM / CRAM archival (y=496) & samtools QC -> MultiQC (y=568) -->
-  <path class="line" stroke="#0891B2"
-        d="M 908 366 H 954 Q 972 366 972 384 V 478 Q 972 496 990 496 H 1306"/>
-  <path class="line" stroke="#0891B2"
-        d="M 972 478 V 550 Q 972 568 990 568 H 1306"/>
+  <path class="line" stroke="#0891B2" d="M 908 366 H 954 Q 972 366 972 384 V 478 Q 972 496 990 496 H 1306"/>
+  <path class="flow-overlay flow-med" d="M 908 366 H 954 Q 972 366 972 384 V 478 Q 972 496 990 496 H 1306"/>
+  <path class="line" stroke="#0891B2" d="M 972 478 V 550 Q 972 568 990 568 H 1306"/>
+  <path class="flow-overlay flow-med" d="M 972 478 V 550 Q 972 568 990 568 H 1306"/>
 
   <!-- ====================================================================== -->
-  <!-- STATIONS                                                               -->
+  <!-- ANIMATED DATA PACKETS (SMIL animateMotion, pure SVG, zero JS)          -->
+  <!-- ====================================================================== -->
+  <g>
+    <g class="data-packet" opacity="0">
+      <circle r="8.6" fill="#D97706" opacity="0.34"/>
+      <circle r="4.2" fill="#FFFFFF" stroke="#D97706" stroke-width="2.4"/>
+      <animate attributeName="opacity" values="0;1;1;0" keyTimes="0;0.05;0.95;1" dur="4.4s" begin="-0.4s" repeatCount="indefinite"/>
+      <animateMotion dur="4.4s" begin="-0.4s" repeatCount="indefinite" calcMode="linear" path="M 96 178 H 324 Q 344 178 344 198 V 228 Q 344 248 364 248 H 432"/>
+    </g>
+    <g class="data-packet" opacity="0">
+      <circle r="8.6" fill="#D97706" opacity="0.34"/>
+      <circle r="4.2" fill="#FFFFFF" stroke="#D97706" stroke-width="2.4"/>
+      <animate attributeName="opacity" values="0;1;1;0" keyTimes="0;0.05;0.95;1" dur="4.4s" begin="-2.6s" repeatCount="indefinite"/>
+      <animateMotion dur="4.4s" begin="-2.6s" repeatCount="indefinite" calcMode="linear" path="M 96 178 H 324 Q 344 178 344 198 V 228 Q 344 248 364 248 H 432"/>
+    </g>
+    <g class="data-packet" opacity="0">
+      <circle r="8.6" fill="#16A34A" opacity="0.34"/>
+      <circle r="4.2" fill="#FFFFFF" stroke="#16A34A" stroke-width="2.4"/>
+      <animate attributeName="opacity" values="0;1;1;0" keyTimes="0;0.05;0.95;1" dur="6.4s" begin="-0.8s" repeatCount="indefinite"/>
+      <animateMotion dur="6.4s" begin="-0.8s" repeatCount="indefinite" calcMode="linear" path="M 96 248 H 600 Q 618 248 628 268 L 646 326 Q 652 344 672 344 H 720 Q 738 344 750 326 L 766 306 Q 776 294 794 294 H 840 Q 858 294 868 312 L 884 334 Q 892 344 908 344"/>
+    </g>
+    <g class="data-packet" opacity="0">
+      <circle r="8.6" fill="#16A34A" opacity="0.34"/>
+      <circle r="4.2" fill="#FFFFFF" stroke="#16A34A" stroke-width="2.4"/>
+      <animate attributeName="opacity" values="0;1;1;0" keyTimes="0;0.05;0.95;1" dur="6.4s" begin="-4.0s" repeatCount="indefinite"/>
+      <animateMotion dur="6.4s" begin="-4.0s" repeatCount="indefinite" calcMode="linear" path="M 96 248 H 600 Q 618 248 628 268 L 646 326 Q 652 344 672 344 H 720 Q 738 344 750 326 L 766 306 Q 776 294 794 294 H 840 Q 858 294 868 312 L 884 334 Q 892 344 908 344"/>
+    </g>
+    <g class="data-packet" opacity="0">
+      <circle r="8.6" fill="#7C3AED" opacity="0.34"/>
+      <circle r="4.2" fill="#FFFFFF" stroke="#7C3AED" stroke-width="2.4"/>
+      <animate attributeName="opacity" values="0;1;1;0" keyTimes="0;0.05;0.95;1" dur="6.0s" begin="-1.5s" repeatCount="indefinite"/>
+      <animateMotion dur="6.0s" begin="-1.5s" repeatCount="indefinite" calcMode="linear" path="M 96 470 H 600 Q 618 470 628 450 L 646 384 Q 652 366 672 366 H 908"/>
+    </g>
+    <g class="data-packet" opacity="0">
+      <circle r="8.6" fill="#7C3AED" opacity="0.34"/>
+      <circle r="4.2" fill="#FFFFFF" stroke="#7C3AED" stroke-width="2.4"/>
+      <animate attributeName="opacity" values="0;1;1;0" keyTimes="0;0.05;0.95;1" dur="6.0s" begin="-4.5s" repeatCount="indefinite"/>
+      <animateMotion dur="6.0s" begin="-4.5s" repeatCount="indefinite" calcMode="linear" path="M 96 470 H 600 Q 618 470 628 450 L 646 384 Q 652 366 672 366 H 908"/>
+    </g>
+    <g class="data-packet" opacity="0">
+      <circle r="7.0" fill="#2563EB" opacity="0.34"/>
+      <circle r="3.4" fill="#FFFFFF" stroke="#2563EB" stroke-width="2.4"/>
+      <animate attributeName="opacity" values="0;1;1;0" keyTimes="0;0.05;0.95;1" dur="7.2s" begin="-1.2s" repeatCount="indefinite"/>
+      <animateMotion dur="7.2s" begin="-1.2s" repeatCount="indefinite" calcMode="linear" path="M 96 640 H 480 Q 492 640 492 628 V 262 Q 492 248 506 248 H 566"/>
+    </g>
+    <g class="data-packet" opacity="0">
+      <circle r="7.0" fill="#2563EB" opacity="0.34"/>
+      <circle r="3.4" fill="#FFFFFF" stroke="#2563EB" stroke-width="2.4"/>
+      <animate attributeName="opacity" values="0;1;1;0" keyTimes="0;0.05;0.95;1" dur="6.4s" begin="-3.6s" repeatCount="indefinite"/>
+      <animateMotion dur="6.4s" begin="-3.6s" repeatCount="indefinite" calcMode="linear" path="M 96 640 H 480 Q 492 640 492 628 V 482 Q 492 470 506 470 H 566"/>
+    </g>
+    <g class="data-packet" opacity="0">
+      <circle r="7.0" fill="#2563EB" opacity="0.34"/>
+      <circle r="3.4" fill="#FFFFFF" stroke="#2563EB" stroke-width="2.4"/>
+      <animate attributeName="opacity" values="0;1;1;0" keyTimes="0;0.05;0.95;1" dur="9.5s" begin="-2.2s" repeatCount="indefinite"/>
+      <animateMotion dur="9.5s" begin="-2.2s" repeatCount="indefinite" calcMode="linear" path="M 96 640 H 1252 Q 1266 640 1266 626 V 206 Q 1266 194 1252 194"/>
+    </g>
+    <g class="data-packet" opacity="0">
+      <circle r="8.6" fill="#E11D48" opacity="0.34"/>
+      <circle r="4.2" fill="#FFFFFF" stroke="#E11D48" stroke-width="2.4"/>
+      <animate attributeName="opacity" values="0;1;1;0" keyTimes="0;0.05;0.95;1" dur="4.8s" begin="-0.6s" repeatCount="indefinite"/>
+      <animateMotion dur="4.8s" begin="-0.6s" repeatCount="indefinite" calcMode="linear" path="M 908 344 H 954 Q 972 344 972 326 V 212 Q 972 194 990 194 H 1306"/>
+    </g>
+    <g class="data-packet" opacity="0">
+      <circle r="8.6" fill="#E11D48" opacity="0.34"/>
+      <circle r="4.2" fill="#FFFFFF" stroke="#E11D48" stroke-width="2.4"/>
+      <animate attributeName="opacity" values="0;1;1;0" keyTimes="0;0.05;0.95;1" dur="5.2s" begin="-2.8s" repeatCount="indefinite"/>
+      <animateMotion dur="5.2s" begin="-2.8s" repeatCount="indefinite" calcMode="linear" path="M 908 344 H 954 Q 972 344 972 326 V 278 Q 972 260 990 260 H 1134 Q 1152 260 1152 242 V 212 Q 1152 194 1170 194 H 1306"/>
+    </g>
+    <g class="data-packet" opacity="0">
+      <circle r="8.6" fill="#E11D48" opacity="0.34"/>
+      <circle r="4.2" fill="#FFFFFF" stroke="#E11D48" stroke-width="2.4"/>
+      <animate attributeName="opacity" values="0;1;1;0" keyTimes="0;0.05;0.95;1" dur="4.4s" begin="-1.6s" repeatCount="indefinite"/>
+      <animateMotion dur="4.4s" begin="-1.6s" repeatCount="indefinite" calcMode="linear" path="M 908 344 H 1306"/>
+    </g>
+    <g class="data-packet" opacity="0">
+      <circle r="8.6" fill="#E11D48" opacity="0.34"/>
+      <circle r="4.2" fill="#FFFFFF" stroke="#E11D48" stroke-width="2.4"/>
+      <animate attributeName="opacity" values="0;1;1;0" keyTimes="0;0.05;0.95;1" dur="5.4s" begin="-3.9s" repeatCount="indefinite"/>
+      <animateMotion dur="5.4s" begin="-3.9s" repeatCount="indefinite" calcMode="linear" path="M 908 344 H 954 Q 972 344 972 362 V 400 Q 972 416 990 416 H 1174 Q 1192 416 1192 400 V 360 Q 1192 344 1210 344 H 1306"/>
+    </g>
+    <g class="data-packet" opacity="0">
+      <circle r="8.6" fill="#0891B2" opacity="0.34"/>
+      <circle r="4.2" fill="#FFFFFF" stroke="#0891B2" stroke-width="2.4"/>
+      <animate attributeName="opacity" values="0;1;1;0" keyTimes="0;0.05;0.95;1" dur="4.8s" begin="-1.0s" repeatCount="indefinite"/>
+      <animateMotion dur="4.8s" begin="-1.0s" repeatCount="indefinite" calcMode="linear" path="M 908 366 H 954 Q 972 366 972 384 V 478 Q 972 496 990 496 H 1306"/>
+    </g>
+    <g class="data-packet" opacity="0">
+      <circle r="8.6" fill="#0891B2" opacity="0.34"/>
+      <circle r="4.2" fill="#FFFFFF" stroke="#0891B2" stroke-width="2.4"/>
+      <animate attributeName="opacity" values="0;1;1;0" keyTimes="0;0.05;0.95;1" dur="5.0s" begin="-3.2s" repeatCount="indefinite"/>
+      <animateMotion dur="5.0s" begin="-3.2s" repeatCount="indefinite" calcMode="linear" path="M 908 366 H 954 Q 972 366 972 384 V 550 Q 972 568 990 568 H 1306"/>
+    </g>
+    <g class="data-packet" opacity="0">
+      <circle r="6.1" fill="#0891B2" opacity="0.34"/>
+      <circle r="3.0" fill="#FFFFFF" stroke="#0891B2" stroke-width="2.4"/>
+      <animate attributeName="opacity" values="0;1;1;0" keyTimes="0;0.05;0.95;1" dur="8.8s" begin="-0.9s" repeatCount="indefinite"/>
+      <animateMotion dur="8.8s" begin="-0.9s" repeatCount="indefinite" calcMode="linear" path="M 432 248 V 148 Q 432 136 446 136 H 1264 Q 1276 136 1276 148 V 556 Q 1276 568 1290 568 H 1306"/>
+    </g>
+    <g class="data-packet" opacity="0">
+      <circle r="6.1" fill="#0891B2" opacity="0.34"/>
+      <circle r="3.0" fill="#FFFFFF" stroke="#0891B2" stroke-width="2.4"/>
+      <animate attributeName="opacity" values="0;1;1;0" keyTimes="0;0.05;0.95;1" dur="7.8s" begin="-3.7s" repeatCount="indefinite"/>
+      <animateMotion dur="7.8s" begin="-3.7s" repeatCount="indefinite" calcMode="linear" path="M 566 248 V 148 Q 566 136 578 136 H 1264 Q 1276 136 1276 148 V 556 Q 1276 568 1290 568 H 1306"/>
+    </g>
+    <g class="data-packet" opacity="0">
+      <circle r="6.1" fill="#0891B2" opacity="0.34"/>
+      <circle r="3.0" fill="#FFFFFF" stroke="#0891B2" stroke-width="2.4"/>
+      <animate attributeName="opacity" values="0;1;1;0" keyTimes="0;0.05;0.95;1" dur="6.6s" begin="-5.2s" repeatCount="indefinite"/>
+      <animateMotion dur="6.6s" begin="-5.2s" repeatCount="indefinite" calcMode="linear" path="M 840 294 V 148 Q 840 136 852 136 H 1264 Q 1276 136 1276 148 V 556 Q 1276 568 1290 568 H 1306"/>
+    </g>
+  </g>
+
+  <!-- ====================================================================== -->
+  <!-- STATIONS (rendered above tracks & packets for crisp readability)       -->
   <!-- ====================================================================== -->
   <g>
     <!-- Stage 1: Inputs & Reference Prep -->
@@ -157,7 +278,7 @@
     <text x="904" y="393" text-anchor="middle" class="st-label">samtools index</text>
     <text x="904" y="406" text-anchor="middle" class="st-sub">sample BAM + BAI</text>
 
-    <!-- Stage 4: Parallel Quantification, Coverage, QC & Archival (68-74px row spacing -> zero overlap) -->
+    <!-- Stage 4: Parallel Quantification, Coverage, QC & Archival -->
     <circle cx="1044" cy="194" r="9" fill="#FFFFFF" stroke="#E11D48" stroke-width="4.5"/>
     <text x="1044" y="167" text-anchor="middle" class="st-label">featureCounts (all)</text>
     <text x="1044" y="180" text-anchor="middle" class="st-sub">-M -O / -L --primary</text>
@@ -227,7 +348,7 @@
     <line x1="1032" y1="26" x2="1066" y2="26" class="line" stroke="#0891B2"/>
     <text x="1076" y="30" class="legend-txt">QC, Archival &amp; MultiQC</text>
 
-    <line x1="1266" y1="26" x2="1300" y2="26" class="line-dash" stroke="#0891B2"/>
+    <line x1="1266" y1="26" x2="1300" y2="26" class="line-dash-s" stroke="#0891B2"/>
     <text x="1310" y="30" class="legend-txt">Metrics / Ref feed</text>
   </g>
 </svg>

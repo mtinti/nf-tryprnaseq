@@ -1,5 +1,10 @@
 #!/usr/bin/env python3
-"""Generate nf-core-style metro-map SVG diagrams (light & dark) for mtinti/tryprnaseq."""
+"""Generate animated nf-core-style metro-map SVG diagrams (light & dark) for mtinti/tryprnaseq.
+
+Uses pure SVG CSS @keyframes (stroke-dashoffset flow streaks) + SMIL <animateMotion>
+data packets — zero JavaScript, so animations run natively inside GitHub README
+<picture>/<img> elements across Chrome, Safari, Firefox, and Edge.
+"""
 
 from __future__ import annotations
 
@@ -22,6 +27,9 @@ THEMES = {
         "pill_stroke": "#CBD5E1",
         "legend_bg": "#F8FAFC",
         "legend_border": "#E2E8F0",
+        "flow_streak": "#FFFFFF",
+        "flow_streak_opacity": "0.62",
+        "packet_core": "#FFFFFF",
         "illumina": "#16A34A",
         "nanopore": "#7C3AED",
         "sra": "#D97706",
@@ -44,6 +52,9 @@ THEMES = {
         "pill_stroke": "#30363D",
         "legend_bg": "#161B22",
         "legend_border": "#30363D",
+        "flow_streak": "#FFFFFF",
+        "flow_streak_opacity": "0.48",
+        "packet_core": "#FFFFFF",
         "illumina": "#22C55E",
         "nanopore": "#A78BFA",
         "sra": "#F59E0B",
@@ -61,6 +72,102 @@ def esc(text: str) -> str:
 def build_svg(theme_name: str) -> str:
     c = THEMES[theme_name]
     w, h = 1540, 800
+
+    # Canonical forward-directed paths (every d runs strictly source -> destination)
+    p_ref_main = "M 96 640 H 472"
+    p_ref_bt2 = "M 472 640 H 480 Q 492 640 492 628 V 262 Q 492 248 506 248 H 566"
+    p_ref_mm2 = "M 472 640 H 480 Q 492 640 492 628 V 482 Q 492 470 506 470 H 566"
+    p_ref_gtf = "M 480 640 H 1252 Q 1266 640 1266 626 V 206 Q 1266 194 1252 194"
+    p_ref_to_bt2_full = (
+        "M 96 640 H 480 Q 492 640 492 628 V 262 Q 492 248 506 248 H 566"
+    )
+    p_ref_to_mm2_full = (
+        "M 96 640 H 480 Q 492 640 492 628 V 482 Q 492 470 506 470 H 566"
+    )
+    p_ref_to_gtf_full = (
+        "M 96 640 H 1252 Q 1266 640 1266 626 V 206 Q 1266 194 1252 194"
+    )
+
+    p_mqc_rail = (
+        "M 432 248 V 148 Q 432 136 446 136 H 1264 Q 1276 136 1276 148 "
+        "V 556 Q 1276 568 1290 568 H 1306"
+    )
+    p_mqc_bt2 = "M 566 248 V 136"
+    p_mqc_picard = "M 840 294 V 136"
+    p_mqc_fc = "M 1114 194 V 136"
+    p_mqc_bt2_full = (
+        "M 566 248 V 148 Q 566 136 578 136 H 1264 Q 1276 136 1276 148 "
+        "V 556 Q 1276 568 1290 568 H 1306"
+    )
+    p_mqc_picard_full = (
+        "M 840 294 V 148 Q 840 136 852 136 H 1264 Q 1276 136 1276 148 "
+        "V 556 Q 1276 568 1290 568 H 1306"
+    )
+
+    p_sra = "M 96 178 H 324 Q 344 178 344 198 V 228 Q 344 248 364 248 H 432"
+
+    p_illumina = (
+        "M 96 248 H 600 Q 618 248 628 268 L 646 326 Q 652 344 672 344 H 720 "
+        "Q 738 344 750 326 L 766 306 Q 776 294 794 294 H 840 "
+        "Q 858 294 868 312 L 884 334 Q 892 344 908 344"
+    )
+
+    p_nanopore = (
+        "M 96 470 H 600 Q 618 470 628 450 L 646 384 Q 652 366 672 366 H 908"
+    )
+
+    p_fc_all = "M 908 344 H 954 Q 972 344 972 326 V 212 Q 972 194 990 194 H 1306"
+    p_fc_uniq_draw = "M 972 260 H 1134 Q 1152 260 1152 242 V 212 Q 1152 194 1170 194"
+    p_fc_uniq_full = (
+        "M 908 344 H 954 Q 972 344 972 326 V 278 Q 972 260 990 260 "
+        "H 1134 Q 1152 260 1152 242 V 212 Q 1152 194 1170 194 H 1306"
+    )
+
+    p_bw_all = "M 908 344 H 1306"
+    p_bw_uniq_draw = (
+        "M 972 344 V 400 Q 972 416 990 416 H 1174 "
+        "Q 1192 416 1192 400 V 360 Q 1192 344 1210 344"
+    )
+    p_bw_uniq_full = (
+        "M 908 344 H 954 Q 972 344 972 362 V 400 Q 972 416 990 416 "
+        "H 1174 Q 1192 416 1192 400 V 360 Q 1192 344 1210 344 H 1306"
+    )
+
+    p_archive = "M 908 366 H 954 Q 972 366 972 384 V 478 Q 972 496 990 496 H 1306"
+    p_qc_draw = "M 972 478 V 550 Q 972 568 990 568 H 1306"
+    p_qc_full = "M 908 366 H 954 Q 972 366 972 384 V 550 Q 972 568 990 568 H 1306"
+
+    def track(path_d: str, color: str, flow_speed: str = "flow-med") -> str:
+        """Draw a solid metro line with an animated directional flow-streak overlay."""
+        return (
+            f'<path class="line" stroke="{color}" d="{path_d}"/>\n'
+            f'  <path class="flow-overlay {flow_speed}" d="{path_d}"/>'
+        )
+
+    def packet(
+        path_d: str,
+        color: str,
+        dur: float,
+        begin: float,
+        radius: float = 4.2,
+    ) -> str:
+        """Draw a glowing data packet gliding smoothly along path_d via SMIL animateMotion.
+
+        Starts at opacity="0" and fades in/out via <animate> so static SVG renderers
+        never show a stray dot at (0,0) while live browsers get smooth station departures
+        and arrivals.
+        """
+        halo_r = round(radius * 2.05, 1)
+        return (
+            f'    <g class="data-packet" opacity="0">\n'
+            f'      <circle r="{halo_r}" fill="{color}" opacity="0.34"/>\n'
+            f'      <circle r="{radius}" fill="{c["packet_core"]}" stroke="{color}" stroke-width="2.4"/>\n'
+            f'      <animate attributeName="opacity" values="0;1;1;0" keyTimes="0;0.05;0.95;1" '
+            f'dur="{dur}s" begin="{begin}s" repeatCount="indefinite"/>\n'
+            f'      <animateMotion dur="{dur}s" begin="{begin}s" repeatCount="indefinite" '
+            f'calcMode="linear" path="{path_d}"/>\n'
+            f'    </g>'
+        )
 
     def station(
         x: int,
@@ -131,18 +238,65 @@ def build_svg(theme_name: str) -> str:
             )
         return "\n    ".join(lines)
 
+    # Flowing data packets across every route (negative begin = already mid-transit on first paint)
+    packets = "\n".join(
+        [
+            # SRA -> fastp (Amber)
+            packet(p_sra, c["sra"], dur=4.4, begin=-0.4),
+            packet(p_sra, c["sra"], dur=4.4, begin=-2.6),
+            # Illumina PE/SE -> Index (Green)
+            packet(p_illumina, c["illumina"], dur=6.4, begin=-0.8),
+            packet(p_illumina, c["illumina"], dur=6.4, begin=-4.0),
+            # Nanopore ONT -> Index (Purple)
+            packet(p_nanopore, c["nanopore"], dur=6.0, begin=-1.5),
+            packet(p_nanopore, c["nanopore"], dur=6.0, begin=-4.5),
+            # Reference Prep -> Bowtie2, minimap2, GTF quant (Blue, slightly smaller)
+            packet(p_ref_to_bt2_full, c["reference"], dur=7.2, begin=-1.2, radius=3.4),
+            packet(p_ref_to_mm2_full, c["reference"], dur=6.4, begin=-3.6, radius=3.4),
+            packet(p_ref_to_gtf_full, c["reference"], dur=9.5, begin=-2.2, radius=3.4),
+            # Quantification & BigWig Coverage (Rose)
+            packet(p_fc_all, c["quant"], dur=4.8, begin=-0.6),
+            packet(p_fc_uniq_full, c["quant"], dur=5.2, begin=-2.8),
+            packet(p_bw_all, c["quant"], dur=4.4, begin=-1.6),
+            packet(p_bw_uniq_full, c["quant"], dur=5.4, begin=-3.9),
+            # Archival & QC (Cyan)
+            packet(p_archive, c["qc"], dur=4.8, begin=-1.0),
+            packet(p_qc_full, c["qc"], dur=5.0, begin=-3.2),
+            # MultiQC overhead metrics collector (Cyan, subtle smaller beads)
+            packet(p_mqc_rail, c["qc"], dur=8.8, begin=-0.9, radius=3.0),
+            packet(p_mqc_bt2_full, c["qc"], dur=7.8, begin=-3.7, radius=3.0),
+            packet(p_mqc_picard_full, c["qc"], dur=6.6, begin=-5.2, radius=3.0),
+        ]
+    )
+
     svg = f'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {w} {h}" width="{w}" height="{h}">
   <defs>
     <style>
-      .title      {{ font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; font-size: 26px; font-weight: 800; fill: {c["title"]}; }}
-      .subtitle   {{ font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; font-size: 13.5px; font-weight: 500; fill: {c["subtitle"]}; }}
-      .stage      {{ font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; font-size: 11px; font-weight: 700; letter-spacing: 1.1px; fill: {c["stage_text"]}; }}
-      .st-label   {{ font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; font-size: 12px; font-weight: 700; fill: {c["label"]}; paint-order: stroke; stroke: {c["band_b"]}; stroke-width: 4.5px; stroke-linejoin: round; }}
-      .st-sub     {{ font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; font-size: 10px; font-weight: 500; fill: {c["sublabel"]}; paint-order: stroke; stroke: {c["band_b"]}; stroke-width: 3.5px; stroke-linejoin: round; }}
-      .badge-txt  {{ font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; font-size: 12px; font-weight: 700; }}
-      .legend-txt {{ font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; font-size: 12px; font-weight: 600; fill: {c["label"]}; }}
-      .line       {{ fill: none; stroke-width: 7.5; stroke-linecap: round; stroke-linejoin: round; }}
-      .line-dash  {{ fill: none; stroke-width: 3.2; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 7 6; opacity: 0.72; }}
+      .title        {{ font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; font-size: 26px; font-weight: 800; fill: {c["title"]}; }}
+      .subtitle     {{ font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; font-size: 13.5px; font-weight: 500; fill: {c["subtitle"]}; }}
+      .stage        {{ font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; font-size: 11px; font-weight: 700; letter-spacing: 1.1px; fill: {c["stage_text"]}; }}
+      .st-label     {{ font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; font-size: 12px; font-weight: 700; fill: {c["label"]}; paint-order: stroke; stroke: {c["band_b"]}; stroke-width: 4.5px; stroke-linejoin: round; }}
+      .st-sub       {{ font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; font-size: 10px; font-weight: 500; fill: {c["sublabel"]}; paint-order: stroke; stroke: {c["band_b"]}; stroke-width: 3.5px; stroke-linejoin: round; }}
+      .badge-txt    {{ font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; font-size: 12px; font-weight: 700; }}
+      .legend-txt   {{ font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; font-size: 12px; font-weight: 600; fill: {c["label"]}; }}
+      .line         {{ fill: none; stroke-width: 7.5; stroke-linecap: round; stroke-linejoin: round; }}
+      .flow-overlay {{ fill: none; stroke: {c["flow_streak"]}; stroke-opacity: {c["flow_streak_opacity"]}; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 10 38; }}
+      .flow-fast    {{ animation: metro-flow 1.4s linear infinite; }}
+      .flow-med     {{ animation: metro-flow 1.8s linear infinite; }}
+      .flow-slow    {{ animation: metro-flow 2.3s linear infinite; }}
+      .line-dash    {{ fill: none; stroke-width: 3.2; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 7 6; opacity: 0.78; animation: dash-flow 1.6s linear infinite; }}
+      .line-dash-s  {{ fill: none; stroke-width: 3.2; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 7 6; opacity: 0.78; }}
+      @keyframes metro-flow {{
+        from {{ stroke-dashoffset: 48; }}
+        to   {{ stroke-dashoffset: 0; }}
+      }}
+      @keyframes dash-flow {{
+        from {{ stroke-dashoffset: 26; }}
+        to   {{ stroke-dashoffset: 0; }}
+      }}
+      @media (prefers-reduced-motion: reduce) {{
+        .flow-overlay, .line-dash {{ animation: none; }}
+      }}
     </style>
   </defs>
 
@@ -169,61 +323,49 @@ def build_svg(theme_name: str) -> str:
   </g>
 
   <!-- ====================================================================== -->
-  <!-- METRO LINES                                                            -->
+  <!-- METRO LINES (WITH ANIMATED FLOW STREAKS)                               -->
   <!-- ====================================================================== -->
 
-  <!-- REFERENCE PREP LINE (Blue) along bottom y=640; vertical feed rises cleanly at x=492 -->
-  <path class="line" stroke="{c["reference"]}"
-        d="M 96 640 H 472"/>
-  <path class="line-dash" stroke="{c["reference"]}"
-        d="M 472 640 H 480 Q 492 640 492 628 V 262 Q 492 248 506 248 H 566"/>
-  <path class="line-dash" stroke="{c["reference"]}"
-        d="M 492 470 H 566"/>
-  <path class="line-dash" stroke="{c["reference"]}"
-        d="M 480 640 H 1252 Q 1266 640 1266 626 V 206 Q 1266 194 1252 194"/>
+  <!-- REFERENCE PREP LINE (Blue) along bottom y=640; feeds aligners & featureCounts -->
+  {track(p_ref_main, c["reference"], "flow-slow")}
+  <path class="line-dash" stroke="{c["reference"]}" d="{p_ref_bt2}"/>
+  <path class="line-dash" stroke="{c["reference"]}" d="{p_ref_mm2}"/>
+  <path class="line-dash" stroke="{c["reference"]}" d="{p_ref_gtf}"/>
 
   <!-- MULTIQC METRICS COLLECTOR (Cyan dashed overhead rail y=136 -> right gutter x=1276) -->
-  <path class="line-dash" stroke="{c["qc"]}"
-        d="M 432 248 V 148 Q 432 136 446 136 H 1264 Q 1276 136 1276 148 V 556 Q 1276 568 1290 568 H 1306"/>
-  <path class="line-dash" stroke="{c["qc"]}" d="M 566 248 V 136"/>
-  <path class="line-dash" stroke="{c["qc"]}" d="M 804 294 V 136"/>
-  <path class="line-dash" stroke="{c["qc"]}" d="M 1044 194 V 136"/>
+  <path class="line-dash" stroke="{c["qc"]}" d="{p_mqc_rail}"/>
+  <path class="line-dash" stroke="{c["qc"]}" d="{p_mqc_bt2}"/>
+  <path class="line-dash" stroke="{c["qc"]}" d="{p_mqc_picard}"/>
+  <path class="line-dash" stroke="{c["qc"]}" d="{p_mqc_fc}"/>
 
   <!-- SRA LINE (Amber) y=178 -> merges cleanly into Illumina (y=248) -->
-  <path class="line" stroke="{c["sra"]}"
-        d="M 96 178 H 324 Q 344 178 344 198 V 228 Q 344 248 364 248 H 432"/>
+  {track(p_sra, c["sra"], "flow-fast")}
 
-  <!-- ILLUMINA PE/SE LINE (Green) y=248 -> merge (666, 344) -> Picard (804, 294) -> Index (904, 344) -->
-  <path class="line" stroke="{c["illumina"]}"
-        d="M 96 248 H 600 Q 618 248 628 268 L 646 326 Q 652 344 672 344 H 720
-           Q 738 344 750 326 L 766 306 Q 776 294 794 294 H 840
-           Q 858 294 868 312 L 884 334 Q 892 344 908 344"/>
+  <!-- ILLUMINA PE/SE LINE (Green) y=248 -> merge -> Picard -> Index -->
+  {track(p_illumina, c["illumina"], "flow-med")}
 
-  <!-- NANOPORE ONT LINE (Purple) y=470 -> merge (666, 366) -> bypass Picard -> Index (904, 366) -->
-  <path class="line" stroke="{c["nanopore"]}"
-        d="M 96 470 H 600 Q 618 470 628 450 L 646 384 Q 652 366 672 366 H 908"/>
+  <!-- NANOPORE ONT LINE (Purple) y=470 -> merge -> bypass Picard -> Index -->
+  {track(p_nanopore, c["nanopore"], "flow-med")}
 
   <!-- QUANTIFICATION & COVERAGE LINE (Rose) from Index (904, 344) -->
-  <!-- featureCounts all (y=194) & unique (y=260) -> Matrix + TPM (1204, 194) -->
-  <path class="line" stroke="{c["quant"]}"
-        d="M 908 344 H 954 Q 972 344 972 326 V 212 Q 972 194 990 194 H 1306"/>
-  <path class="line" stroke="{c["quant"]}"
-        d="M 972 260 H 1134 Q 1152 260 1152 242 V 212 Q 1152 194 1170 194"/>
-  <!-- bamCoverage all (y=344) & unique (y=416) -> BigWig Tracks (y=344) -->
-  <path class="line" stroke="{c["quant"]}"
-        d="M 954 344 H 1306"/>
-  <path class="line" stroke="{c["quant"]}"
-        d="M 972 344 V 400 Q 972 416 990 416 H 1174 Q 1192 416 1192 400 V 360 Q 1192 344 1210 344"/>
+  {track(p_fc_all, c["quant"], "flow-med")}
+  {track(p_fc_uniq_draw, c["quant"], "flow-med")}
+  {track(p_bw_all, c["quant"], "flow-med")}
+  {track(p_bw_uniq_draw, c["quant"], "flow-med")}
 
   <!-- QC & ARCHIVAL LINE (Cyan) from Index (904, 366) -->
-  <!-- BAM / CRAM archival (y=496) & samtools QC -> MultiQC (y=568) -->
-  <path class="line" stroke="{c["qc"]}"
-        d="M 908 366 H 954 Q 972 366 972 384 V 478 Q 972 496 990 496 H 1306"/>
-  <path class="line" stroke="{c["qc"]}"
-        d="M 972 478 V 550 Q 972 568 990 568 H 1306"/>
+  {track(p_archive, c["qc"], "flow-med")}
+  {track(p_qc_draw, c["qc"], "flow-med")}
 
   <!-- ====================================================================== -->
-  <!-- STATIONS                                                               -->
+  <!-- ANIMATED DATA PACKETS (SMIL animateMotion, pure SVG, zero JS)          -->
+  <!-- ====================================================================== -->
+  <g>
+{packets}
+  </g>
+
+  <!-- ====================================================================== -->
+  <!-- STATIONS (rendered above tracks & packets for crisp readability)       -->
   <!-- ====================================================================== -->
   <g>
     <!-- Stage 1: Inputs & Reference Prep -->
@@ -252,7 +394,7 @@ def build_svg(theme_name: str) -> str:
     {station(804, 294, c["illumina"],  "Picard MarkDup",  "mark / optional rm",   "above")}
     {interchange(904, 344, 366,        "samtools index",  "sample BAM + BAI",     "below")}
 
-    <!-- Stage 4: Parallel Quantification, Coverage, QC & Archival (68-74px row spacing -> zero overlap) -->
+    <!-- Stage 4: Parallel Quantification, Coverage, QC & Archival -->
     {station(1044, 194, c["quant"],    "featureCounts (all)",    "-M -O / -L --primary", "above")}
     {station(1044, 260, c["quant"],    "featureCounts (unique)", "-Q MAPQ (10 / 60)",    "below")}
     {station(1204, 194, c["quant"],    "Matrix + TPM",           "counts / TPM / RPKM",  "above")}
@@ -296,7 +438,7 @@ def build_svg(theme_name: str) -> str:
     <line x1="1032" y1="26" x2="1066" y2="26" class="line" stroke="{c["qc"]}"/>
     <text x="1076" y="30" class="legend-txt">QC, Archival &amp; MultiQC</text>
 
-    <line x1="1266" y1="26" x2="1300" y2="26" class="line-dash" stroke="{c["qc"]}"/>
+    <line x1="1266" y1="26" x2="1300" y2="26" class="line-dash-s" stroke="{c["qc"]}"/>
     <text x="1310" y="30" class="legend-txt">Metrics / Ref feed</text>
   </g>
 </svg>
