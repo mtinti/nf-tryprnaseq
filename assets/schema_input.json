@@ -9,8 +9,8 @@
         "properties": {
             "sample": {
                 "type": "string",
-                "pattern": "^\\S+$",
-                "errorMessage": "Sample name must be provided and cannot contain spaces",
+                "pattern": "^[A-Za-z0-9._-]+$",
+                "errorMessage": "Sample name must use only letters, digits, '.', '_', or '-' (no spaces or slashes)",
                 "meta": ["id"]
             },
             "fastq_1": {
@@ -47,6 +47,12 @@
                 "pattern": "^[0-9a-fA-F]{32}$",
                 "errorMessage": "md5_2 must be a 32-character hexadecimal MD5 checksum",
                 "meta": ["md5_2"]
+            },
+            "library": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9._-]+$",
+                "errorMessage": "library must use only letters, digits, '.', '_', or '-'",
+                "meta": ["library"]
             }
         },
         "required": ["sample", "fastq_1", "read_type"]

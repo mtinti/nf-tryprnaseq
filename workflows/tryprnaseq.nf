@@ -3,18 +3,24 @@
     IMPORT MODULES / SUBWORKFLOWS / FUNCTIONS
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 */
+include { GUNZIP as GUNZIP_FASTA                           } from '../modules/nf-core/gunzip/main'
+include { GUNZIP as GUNZIP_ANNOTATION                      } from '../modules/nf-core/gunzip/main'
 include { SRATOOLS_PREFETCH                                } from '../modules/nf-core/sratools/prefetch/main'
 include { SRATOOLS_FASTERQDUMP                             } from '../modules/nf-core/sratools/fasterqdump/main'
 include { CHECK_MD5                                        } from '../modules/local/check_md5/main'
 include { GFFREAD                                          } from '../modules/nf-core/gffread/main'
+include { VALIDATE_GTF                                     } from '../modules/local/validate_gtf/main'
 include { SAMTOOLS_FAIDX                                   } from '../modules/nf-core/samtools/faidx/main'
 include { BOWTIE2_BUILD                                    } from '../modules/nf-core/bowtie2/build/main'
 include { FASTP                                            } from '../modules/nf-core/fastp/main'
+include { FASTP_COMPAT                                     } from '../modules/local/fastp_compat/main'
 include { BOWTIE2_ALIGN                                    } from '../modules/nf-core/bowtie2/align/main'
 include { MINIMAP2_ALIGN                                   } from '../modules/nf-core/minimap2/align/main'
 include { SAMTOOLS_MERGE                                   } from '../modules/nf-core/samtools/merge/main'
 include { PICARD_MARKDUPLICATES                            } from '../modules/nf-core/picard/markduplicates/main'
 include { SAMTOOLS_INDEX                                   } from '../modules/nf-core/samtools/index/main'
+include { PUBLISH_FINAL_BAM                                } from '../modules/local/publish_final_bam/main'
+include { CRAM_ARCHIVE                                     } from '../modules/local/cram_archive/main'
 include { SAMTOOLS_FLAGSTAT                                } from '../modules/nf-core/samtools/flagstat/main'
 include { SAMTOOLS_STATS                                   } from '../modules/nf-core/samtools/stats/main'
 include { SUBREAD_FEATURECOUNTS as FEATURECOUNTS_ALL       } from '../modules/nf-core/subread/featurecounts/main'
@@ -46,28 +52,50 @@ workflow TRYPRNASEQ {
     ch_multiqc_files = Channel.empty()
 
     //
-    // 1. Reference genome preparation (FASTA index, GFF3->GTF, Bowtie2 index)
+    // 1. Reference genome & annotation preparation (supports plain and .gz inputs)
     //
-    ch_fasta_file = file(params.fasta, checkIfExists: true)
-    ch_fasta      = Channel.value([ [ id: ch_fasta_file.baseName ], ch_fasta_file ])
+    def fasta_raw = file(params.fasta, checkIfExists: true)
+    if (fasta_raw.name.endsWith('.gz')) {
+        GUNZIP_FASTA ( Channel.value([ [ id: fasta_raw.baseName ], fasta_raw ]) )
+        ch_fasta = GUNZIP_FASTA.out.gunzip.first()
+    } else {
+        ch_fasta = Channel.value([ [ id: fasta_raw.baseName ], fasta_raw ])
+    }
+    ch_fasta_only = ch_fasta.map { _meta, fasta -> fasta }
 
     SAMTOOLS_FAIDX (
         ch_fasta.map { meta, fasta -> [ meta, fasta, [] ] },
         false
     )
-    ch_fasta_fai     = ch_fasta.join(SAMTOOLS_FAIDX.out.fai).first()
+    ch_fai_only      = SAMTOOLS_FAIDX.out.fai.map { _meta, fai -> fai }.first()
+    ch_fasta_fai     = ch_fasta.combine(ch_fai_only).first()
     ch_fasta_fai_gzi = ch_fasta_fai.map { meta, fasta, fai -> [ meta, fasta, fai, [] ] }
 
     if (params.gtf) {
-        ch_gtf = Channel.value(file(params.gtf, checkIfExists: true))
+        def gtf_raw = file(params.gtf, checkIfExists: true)
+        if (gtf_raw.name.endsWith('.gz')) {
+            GUNZIP_ANNOTATION ( Channel.value([ [ id: gtf_raw.baseName ], gtf_raw ]) )
+            ch_gtf_raw = GUNZIP_ANNOTATION.out.gunzip.map { _meta, gtf -> gtf }.first()
+        } else {
+            ch_gtf_raw = Channel.value(gtf_raw)
+        }
     } else {
-        ch_gff_file = file(params.gff, checkIfExists: true)
+        def gff_raw = file(params.gff, checkIfExists: true)
         GFFREAD (
-            Channel.value([ [ id: ch_gff_file.baseName ], ch_gff_file ]),
-            ch_fasta_file
+            Channel.value([ [ id: gff_raw.baseName ], gff_raw ]),
+            ch_fasta_only
         )
-        ch_gtf = GFFREAD.out.gtf.map { it[1] }.first()
+        ch_gtf_raw = GFFREAD.out.gtf.map { _meta, gtf -> gtf }.first()
     }
+
+    // Fail-fast annotation check before alignment starts
+    VALIDATE_GTF (
+        ch_gtf_raw,
+        params.feature_type,
+        params.attribute_type
+    )
+    ch_gtf_ready = VALIDATE_GTF.out.report.first()
+    ch_gtf       = ch_gtf_raw.combine(ch_gtf_ready).map { gtf, _ok -> gtf }.first()
 
     //
     // 2. Input acquisition: SRA download vs direct local/HTTP/FTP staging + optional MD5 check
@@ -122,33 +150,50 @@ workflow TRYPRNASEQ {
         .mix(ch_sra_reads)
 
     //
-    // 3. Read QC/trimming & genome alignment (Illumina -> fastp + Bowtie2; Nanopore -> minimap2)
+    // 3. Read QC/trimming & genome alignment (gated on VALIDATE_GTF so bad GTF fails fast)
     //
     ch_reads
+        .combine(ch_gtf_ready)
+        .map { meta, reads, _ok -> [ meta, reads ] }
         .branch { meta, reads ->
             nanopore : meta.read_type == 'nanopore'
             illumina : true
         }
         .set { ch_reads_by_tech }
 
-    // Build Bowtie2 index only if Illumina samples exist (or reuse prebuilt index)
+    // Build Bowtie2 index ONLY when Illumina samples are present (starts immediately at T=0)
     if (params.bowtie2_index) {
         ch_bt2_index = Channel.value([ [ id: 'bowtie2' ], file(params.bowtie2_index, checkIfExists: true) ])
     } else {
-        BOWTIE2_BUILD ( ch_fasta )
-        ch_bt2_index = BOWTIE2_BUILD.out.index
+        ch_has_illumina = ch_samplesheet
+            .filter { meta, _payload -> meta.read_type != 'nanopore' }
+            .count()
+            .filter { it > 0 }
+        BOWTIE2_BUILD (
+            ch_fasta.combine(ch_has_illumina).map { meta, fasta, _n -> [ meta, fasta ] }
+        )
+        ch_bt2_index = BOWTIE2_BUILD.out.index.first()
     }
 
-    FASTP (
-        ch_reads_by_tech.illumina.map { meta, reads -> [ meta, reads, [] ] },
-        false,
-        false,
-        false
-    )
-    ch_multiqc_files = ch_multiqc_files.mix(FASTP.out.json.map { it[1] })
+    if (params.fastp_detect_adapter_for_pe) {
+        FASTP (
+            ch_reads_by_tech.illumina.map { meta, reads -> [ meta, reads, [] ] },
+            false,
+            false,
+            false
+        )
+        ch_trimmed_reads = FASTP.out.reads
+        ch_multiqc_files = ch_multiqc_files.mix(FASTP.out.json.map { it[1] })
+    } else {
+        FASTP_COMPAT (
+            ch_reads_by_tech.illumina
+        )
+        ch_trimmed_reads = FASTP_COMPAT.out.reads
+        ch_multiqc_files = ch_multiqc_files.mix(FASTP_COMPAT.out.json.map { it[1] })
+    }
 
     BOWTIE2_ALIGN (
-        FASTP.out.reads,
+        ch_trimmed_reads,
         ch_bt2_index,
         ch_fasta,
         false,
@@ -222,6 +267,17 @@ workflow TRYPRNASEQ {
     ch_bam_bai = ch_final_bam.join(SAMTOOLS_INDEX.out.index)
 
     //
+    // 5b. Unified final BAM+BAI export (--save_bam) & verified CRAM archive (--write_cram)
+    //
+    if (params.save_bam) {
+        PUBLISH_FINAL_BAM ( ch_bam_bai )
+    }
+
+    if (params.write_cram) {
+        CRAM_ARCHIVE ( ch_bam_bai, ch_fasta_fai )
+    }
+
+    //
     // 6. Parallel BAM consumers: samtools QC, dual featureCounts, and dual bamCoverage
     //
     SAMTOOLS_FLAGSTAT ( ch_bam_bai )
@@ -243,37 +299,37 @@ workflow TRYPRNASEQ {
     //
     COUNTS_MERGE_TPM_ALL (
         'all',
-        FEATURECOUNTS_ALL.out.counts.map { it[1] }.collect()
+        FEATURECOUNTS_ALL.out.counts.map { it[1] }.collect(),
+        params.fail_on_zero_counts
     )
 
     COUNTS_MERGE_TPM_UNIQUE (
         'unique',
-        FEATURECOUNTS_UNIQUE.out.counts.map { it[1] }.collect()
+        FEATURECOUNTS_UNIQUE.out.counts.map { it[1] }.collect(),
+        params.fail_on_zero_counts
     )
 
     //
-    // 8. Coverage tracks (consistent with duplicate policy of final BAM)
+    // 8. Coverage tracks (consistent with duplicate policy unless --coverage_ignore_duplicates)
     //
     if (!params.skip_coverage) {
-        ch_fai_only = SAMTOOLS_FAIDX.out.fai.map { it[1] }
-
         BAMCOVERAGE_ALL (
             ch_bam_bai,
-            ch_fasta_file,
+            ch_fasta_only,
             ch_fai_only,
             [ [], [] ]
         )
 
         BAMCOVERAGE_UNIQUE (
             ch_bam_bai,
-            ch_fasta_file,
+            ch_fasta_only,
             ch_fai_only,
             [ [], [] ]
         )
     }
 
     //
-    // 9. Collate software versions (combining Nextflow 25.04 topic:versions + versions.yml files)
+    // 9. Collate software versions (Nextflow 25.04 topic:versions + versions.yml files)
     //
     ch_topic_versions = channel.topic('versions')
         .distinct()

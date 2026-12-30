@@ -2,78 +2,56 @@
 
 ## Introduction
 
-**mtinti/tryprnaseq** is a bioinformatics pipeline that ...
+**mtinti/tryprnaseq** is a lean Nextflow DSL2 RNA-seq pipeline built from pinned [nf-core/modules](https://nf-co.re/modules) for **kinetoplastid and intronless-genome organisms** (such as *Trypanosoma brucei*). It supports Illumina paired-end, Illumina single-end, and Oxford Nanopore long-read datasets from local files, HTTP/HTTPS/FTP URLs, or NCBI SRA accessions (`SRR`/`ERR`/`DRR`), producing genomic alignments, dual **all-reads** and **uniquely-mapped (MAPQ-filtered)** count/TPM/RPKM matrices, BigWig coverage tracks, optional verified CRAM archives, and an integrated MultiQC report.
 
-<!-- TODO nf-core:
-   Complete this sentence with a 2-3 sentence summary of what types of data the pipeline ingests, a brief overview of the
-   major pipeline sections and the types of output it produces. You're giving an overview to someone new
-   to nf-core here, in 15-20 seconds. For an example, see https://github.com/nf-core/rnaseq/blob/master/README.md#introduction
--->
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/tryprnaseq_metro_map_dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="docs/images/tryprnaseq_metro_map_light.svg">
+    <img alt="mtinti/tryprnaseq workflow metro map" src="docs/images/tryprnaseq_metro_map_light.svg" width="100%">
+  </picture>
+</p>
 
-<!-- TODO nf-core: Include a figure that guides the user through the major workflow steps. Many nf-core
-     workflows use the "tube map" design for that. See https://nf-co.re/docs/guidelines/graphic_design/workflow_diagrams#examples for examples.   -->
-<!-- TODO nf-core: Fill in short bullet-pointed list of the default steps in the pipeline -->2. Present QC for raw reads ([`MultiQC`](http://multiqc.info/))
+## Pipeline Summary
 
-## Usage
+1. **Input acquisition & validation**: Local, HTTP/HTTPS/FTP, or NCBI SRA (`sratools/prefetch` + `sratools/fasterqdump`) with optional MD5 verification (`CHECK_MD5`) and strict samplesheet schema checks.
+2. **Reference preparation**: Automatic `.gz` decompression (`gunzip`), GFF3→GTF conversion (`gffread -T`), fail-fast annotation validation (`VALIDATE_GTF`), FASTA indexing (`samtools faidx`), and Bowtie2 index building (`bowtie2/build`, skipped on ONT-only runs or when `--bowtie2_index` is supplied).
+3. **Read QC & alignment**: `fastp` trimming + genomic `Bowtie2` (`--very-sensitive-local` by default, or configurable via `--bowtie2_args`) for Illumina; direct `minimap2` alignment (`-x map-ont`, configurable) for Nanopore.
+4. **Technical replicate merging, deduplication & archival**: Multi-lane BAM merging (`samtools merge`), duplicate marking/removal (`Picard MarkDuplicates` for Illumina), BAM indexing (`samtools index`), optional unified BAM/BAI export (`--save_bam`), and optional verified CRAM archival (`--write_cram`).
+5. **Parallel quantification, coverage & QC**: Dual `featureCounts` (`all` and `unique` with separate `--min_mapping_quality` / `--min_mapping_quality_nanopore`), merged cohort `counts`/`TPM`/`RPKM` matrices, dual `deepTools bamCoverage` BigWigs, `samtools flagstat`/`stats`, and integrated `MultiQC` with collated software versions.
 
-> [!NOTE]
-> If you are new to Nextflow and nf-core, please refer to [this page](https://nf-co.re/docs/usage/installation) on how to set-up Nextflow. Make sure to [test your setup](https://nf-co.re/docs/usage/introduction#how-to-run-a-pipeline) with `-profile test` before running the workflow on actual data.
-
-<!-- TODO nf-core: Describe the minimum required steps to execute the pipeline, e.g. how to prepare samplesheets.
-     Explain what rows and columns represent. For instance (please edit as appropriate):
-
-First, prepare a samplesheet with your input data that looks as follows:
-
-`samplesheet.csv`:
-
-```csv
-sample,fastq_1,fastq_2
-CONTROL_REP1,AEG588A1_S1_L002_R1_001.fastq.gz,AEG588A1_S1_L002_R2_001.fastq.gz
-```
-
-Each row represents a fastq file (single-end) or a pair of fastq files (paired end).
-
--->
-
-Now, you can run the pipeline using:
-
-<!-- TODO nf-core: update the following command to include all required parameters for a minimal example -->
+## Quick Start
 
 ```bash
-nextflow run mtinti/tryprnaseq \
-   -profile <docker/singularity/.../institute> \
-   --input samplesheet.csv \
-   --outdir <OUTDIR>
+# Run deterministic synthetic test suite (Docker / Singularity / Conda)
+nextflow run . -profile test,docker --outdir results_test
+
+# Run with bit-for-bit compatibility against myRna-seq@46a4caf (VSG meta-analysis v2)
+nextflow run . -profile myrnaseq_compat,singularity \
+  --input samplesheet.csv \
+  --fasta tb927_plus_427_v1.0.fa.gz \
+  --gtf tb927_plus_427_v1.0.gtf.gz \
+  --outdir results
 ```
 
-> [!WARNING]
-> Please provide pipeline parameters via the CLI or Nextflow `-params-file` option. Custom config files including those provided by the `-c` Nextflow option can be used to provide any configuration _**except for parameters**_; see [docs](https://nf-co.re/docs/usage/getting_started/configuration#custom-configuration-files).
+### Samplesheet Format (`samplesheet.csv`)
 
-## Credits
+```csv
+sample,fastq_1,fastq_2,read_type,strandedness,md5_1,md5_2,library
+SAMPLE_PE,reads_R1.fastq.gz,reads_R2.fastq.gz,paired,reverse,abc123...,def456...,lib1
+SAMPLE_MERGED,lane1_R1.fastq.gz,lane1_R2.fastq.gz,paired,reverse,,,lib2
+SAMPLE_MERGED,lane2_R1.fastq.gz,lane2_R2.fastq.gz,paired,reverse,,,lib2
+SAMPLE_SE,single.fastq.gz,,single,forward,,,
+SAMPLE_ONT,nanopore.fastq.gz,,nanopore,forward,,,
+SAMPLE_SRA,SRR35542580,,paired,unstranded,,,
+```
 
-mtinti/tryprnaseq was originally written by Michele Tinti.
+Multiple rows sharing the same `sample` ID are aligned independently (preserving per-lane QC in MultiQC) and merged via `samtools merge` prior to duplicate marking and quantification.
 
-We thank the following people for their extensive assistance in the development of this pipeline:
+## Credits & Citations
 
-<!-- TODO nf-core: If applicable, make list of people who have also contributed -->
-
-## Contributions and Support
-
-If you would like to contribute to this pipeline, please see the [contributing guidelines](.github/CONTRIBUTING.md).
-
-## Citations
-
-<!-- TODO nf-core: Add citation for pipeline after first release. Uncomment lines below and update Zenodo doi and badge at the top of this file. -->
-<!-- If you use mtinti/tryprnaseq for your analysis, please cite it using the following doi: [10.5281/zenodo.XXXXXX](https://doi.org/10.5281/zenodo.XXXXXX) -->
-
-<!-- TODO nf-core: Add bibliography of tools and data used in your pipeline -->
-
-An extensive list of references for the tools used by the pipeline can be found in the [`CITATIONS.md`](CITATIONS.md) file.
-
-This pipeline uses code and infrastructure developed and maintained by the [nf-core](https://nf-co.re) community, reused here under the [MIT license](https://github.com/nf-core/tools/blob/main/LICENSE).
+`mtinti/tryprnaseq` was developed by Michele Tinti (University of Dundee) using the [nf-core](https://nf-co.re) framework and community modules under the MIT license.
 
 > **The nf-core framework for community-curated bioinformatics pipelines.**
->
 > Philip Ewels, Alexander Peltzer, Sven Fillinger, Harshil Patel, Johannes Alneberg, Andreas Wilm, Maxime Ulysse Garcia, Paolo Di Tommaso & Sven Nahnsen.
->
 > _Nat Biotechnol._ 2020 Feb 13. doi: [10.1038/s41587-020-0439-x](https://dx.doi.org/10.1038/s41587-020-0439-x).

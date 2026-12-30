@@ -2,12 +2,6 @@
 // Subworkflow with functionality specific to the mtinti/tryprnaseq pipeline
 //
 
-/*
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-    IMPORT FUNCTIONS / MODULES / SUBWORKFLOWS
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-*/
-
 include { UTILS_NFSCHEMA_PLUGIN     } from '../../nf-core/utils_nfschema_plugin'
 include { paramsSummaryMap          } from 'plugin/nf-schema'
 include { samplesheetToList         } from 'plugin/nf-schema'
@@ -15,29 +9,20 @@ include { completionSummary         } from '../../nf-core/utils_nfcore_pipeline'
 include { UTILS_NFCORE_PIPELINE     } from '../../nf-core/utils_nfcore_pipeline'
 include { UTILS_NEXTFLOW_PIPELINE   } from '../../nf-core/utils_nextflow_pipeline'
 
-/*
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-    SUBWORKFLOW TO INITIALISE PIPELINE
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-*/
-
 workflow PIPELINE_INITIALISATION {
 
     take:
-    version           // boolean: Display version and exit
-    validate_params   // boolean: Boolean whether to validate parameters against the schema at runtime
-    monochrome_logs   // boolean: Do not use coloured log outputs
-    nextflow_cli_args //   array: List of positional nextflow CLI args
-    outdir            //  string: The output directory where the results will be saved
-    input             //  string: Path to input samplesheet
+    version
+    validate_params
+    monochrome_logs
+    nextflow_cli_args
+    outdir
+    input
 
     main:
 
     ch_versions = Channel.empty()
 
-    //
-    // Print version and exit if required and dump pipeline parameters to JSON file
-    //
     UTILS_NEXTFLOW_PIPELINE (
         version,
         true,
@@ -45,24 +30,18 @@ workflow PIPELINE_INITIALISATION {
         workflow.profile.tokenize(',').intersect(['conda', 'mamba']).size() >= 1
     )
 
-    //
-    // Validate parameters and generate parameter summary to stdout
-    //
     UTILS_NFSCHEMA_PLUGIN (
         workflow,
         validate_params,
         null
     )
 
-    //
-    // Check config provided to the pipeline
-    //
     UTILS_NFCORE_PIPELINE (
         nextflow_cli_args
     )
 
     //
-    // Validate mutual reference annotation requirement (--gtf XOR --gff)
+    // Cross-parameter guards
     //
     if (!params.gtf && !params.gff) {
         error("Please provide an annotation file via either --gtf or --gff.")
@@ -70,72 +49,21 @@ workflow PIPELINE_INITIALISATION {
     if (params.gtf && params.gff) {
         error("Please provide either --gtf OR --gff, not both.")
     }
+    if (params.write_cram && params.remove_duplicates) {
+        error("--write_cram cannot be combined with --remove_duplicates true (CRAM archival preserves all reads).")
+    }
+    if (params.bowtie2_index) {
+        validateBowtie2IndexDir(params.bowtie2_index)
+    }
 
     //
-    // Create channel from input samplesheet, supporting:
-    //   - paired / single / nanopore read_type
-    //   - local / http / https / ftp / s3 files AND SRA accessions (SRR/ERR/DRR)
-    //   - technical replicate merging when multiple rows share the same sample ID
-    //   - optional per-file md5_1 / md5_2 checksums
+    // Parse and strictly validate the entire samplesheet before launching any process
     //
+    def raw_rows = samplesheetToList(params.input, "${projectDir}/assets/schema_input.json")
+    def validated_entries = parseAndValidateSamplesheet(raw_rows)
+
     Channel
-        .fromList(samplesheetToList(params.input, "${projectDir}/assets/schema_input.json"))
-        .map { meta, fastq_1, fastq_2 ->
-            def is_sra       = (fastq_1.toString() ==~ /^(SRR|ERR|DRR)[0-9]+$/)
-            def read_type    = meta.read_type
-            def single_end   = (read_type != 'paired')
-            def strandedness = meta.strandedness ?: 'unstranded'
-            def md5_1        = (meta.md5_1 instanceof String && meta.md5_1.trim()) ? meta.md5_1.trim() : null
-            def md5_2        = (meta.md5_2 instanceof String && meta.md5_2.trim()) ? meta.md5_2.trim() : null
-            def has_fastq_2  = (fastq_2 instanceof String && fastq_2.trim())
-
-            if (!is_sra) {
-                if (read_type == 'paired' && !has_fastq_2) {
-                    error("Sample '${meta.id}': read_type is 'paired' but fastq_2 is missing.")
-                }
-                if (read_type != 'paired' && has_fastq_2) {
-                    error("Sample '${meta.id}': read_type is '${read_type}' so fastq_2 must be empty.")
-                }
-            }
-
-            def clean_meta = [
-                id           : meta.id,
-                sample_id    : meta.id,
-                read_type    : read_type,
-                single_end   : single_end,
-                strandedness : strandedness,
-                is_sra       : is_sra,
-                md5_1        : md5_1,
-                md5_2        : md5_2
-            ]
-
-            def reads_payload
-            if (is_sra) {
-                reads_payload = fastq_1.toString()
-            } else if (single_end) {
-                reads_payload = [ resolveReadPath(fastq_1.toString()) ]
-            } else {
-                reads_payload = [ resolveReadPath(fastq_1.toString()), resolveReadPath(fastq_2.toString()) ]
-            }
-
-            return [ meta.id, clean_meta, reads_payload ]
-        }
-        .groupTuple()
-        .flatMap { sample_id, metas, payloads ->
-            validateSampleGroup(sample_id, metas)
-            def n_runs = metas.size()
-            def out = []
-            for (int i = 0; i < n_runs; i++) {
-                def lane_id = (n_runs == 1) ? sample_id : "${sample_id}_T${i + 1}"
-                def lane_meta = metas[i] + [
-                    id        : lane_id,
-                    sample_id : sample_id,
-                    n_runs    : n_runs
-                ]
-                out << [ lane_meta, payloads[i] ]
-            }
-            return out
-        }
+        .fromList(validated_entries)
         .set { ch_samplesheet }
 
     emit:
@@ -143,18 +71,12 @@ workflow PIPELINE_INITIALISATION {
     versions    = ch_versions
 }
 
-/*
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-    SUBWORKFLOW FOR PIPELINE COMPLETION
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-*/
-
 workflow PIPELINE_COMPLETION {
 
     take:
-    outdir          //    path: Path to output directory where results will be published
-    monochrome_logs // boolean: Disable ANSI colour codes in log output
-    multiqc_report  //  string: Path to MultiQC report
+    outdir
+    monochrome_logs
+    multiqc_report
 
     main:
     summary_params = paramsSummaryMap(workflow, parameters_schema: "nextflow_schema.json")
@@ -171,7 +93,7 @@ workflow PIPELINE_COMPLETION {
 
 /*
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-    FUNCTIONS
+    VALIDATION HELPERS
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 */
 
@@ -190,15 +112,149 @@ def resolveReadPath(String p) {
     error("Input FASTQ file not found: '${p}' (checked current directory and '${projectDir}')")
 }
 
-def validateSampleGroup(String sample_id, List metas) {
-    def read_types = metas.collect { it.read_type }.unique()
-    if (read_types.size() > 1) {
-        error("Samplesheet error for sample '${sample_id}': multiple rows have conflicting read_type values: ${read_types}")
+def validateBowtie2IndexDir(String index_dir_path) {
+    def dir = file(index_dir_path)
+    if (!dir.exists() || !dir.isDirectory()) {
+        error("--bowtie2_index must be an existing directory: '${index_dir_path}'")
     }
-    def strands = metas.collect { it.strandedness }.unique()
-    if (strands.size() > 1) {
-        error("Samplesheet error for sample '${sample_id}': multiple rows have conflicting strandedness values: ${strands}")
+    def rev1_files = dir.listFiles()?.findAll { f ->
+        f.name.endsWith('.rev.1.bt2') || f.name.endsWith('.rev.1.bt2l')
+    } ?: []
+    if (rev1_files.size() != 1) {
+        error("--bowtie2_index directory '${index_dir_path}' must contain exactly one Bowtie2 index (*.rev.1.bt2 or *.rev.1.bt2l); found ${rev1_files.size()}.")
     }
+}
+
+def parseAndValidateSamplesheet(List raw_rows) {
+    def grouped = [:].withDefault { [] }
+
+    raw_rows.eachWithIndex { row, row_idx ->
+        def meta        = row[0]
+        def fastq_1_raw = row[1]
+        def fastq_2_raw = row[2]
+
+        def sample_id    = meta.id.toString().trim()
+        def fq1_str      = fastq_1_raw.toString().trim()
+        def fq2_str      = (fastq_2_raw instanceof String && fastq_2_raw.trim()) ? fastq_2_raw.trim() : null
+        def is_sra       = (fq1_str ==~ /^(SRR|ERR|DRR)[0-9]+$/)
+        def read_type    = meta.read_type.toString()
+        def single_end   = (read_type != 'paired')
+        def strandedness = meta.strandedness ?: 'unstranded'
+        def md5_1        = (meta.md5_1 instanceof String && meta.md5_1.trim()) ? meta.md5_1.trim().toLowerCase() : null
+        def md5_2        = (meta.md5_2 instanceof String && meta.md5_2.trim()) ? meta.md5_2.trim().toLowerCase() : null
+        def library      = (meta.library instanceof String && meta.library.trim()) ? meta.library.trim() : null
+
+        if (is_sra) {
+            if (fq2_str) {
+                error("Samplesheet row ${row_idx + 2} (sample '${sample_id}'): SRA accession '${fq1_str}' must not specify fastq_2.")
+            }
+            if (md5_1 || md5_2) {
+                error("Samplesheet row ${row_idx + 2} (sample '${sample_id}'): SRA accession '${fq1_str}' does not use md5_1/md5_2 columns (validated via vdb-validate).")
+            }
+        } else {
+            if (read_type == 'paired' && !fq2_str) {
+                error("Samplesheet row ${row_idx + 2} (sample '${sample_id}'): read_type is 'paired' but fastq_2 is missing.")
+            }
+            if (read_type != 'paired' && fq2_str) {
+                error("Samplesheet row ${row_idx + 2} (sample '${sample_id}'): read_type is '${read_type}' so fastq_2 must be empty.")
+            }
+            if (read_type != 'paired' && md5_2) {
+                error("Samplesheet row ${row_idx + 2} (sample '${sample_id}'): read_type is '${read_type}' so md5_2 must be empty.")
+            }
+            if (fq2_str && fq1_str == fq2_str) {
+                error("Samplesheet row ${row_idx + 2} (sample '${sample_id}'): fastq_1 and fastq_2 point to the same file '${fq1_str}'.")
+            }
+        }
+
+        def payload
+        def input_keys = []
+        if (is_sra) {
+            payload = fq1_str
+            input_keys << "sra:${fq1_str}"
+        } else if (single_end) {
+            def f1 = resolveReadPath(fq1_str)
+            payload = [ f1 ]
+            input_keys << "file:${f1.toUriString()}"
+        } else {
+            def f1 = resolveReadPath(fq1_str)
+            def f2 = resolveReadPath(fq2_str)
+            payload = [ f1, f2 ]
+            input_keys << "file:${f1.toUriString()}"
+            input_keys << "file:${f2.toUriString()}"
+        }
+
+        def md5_keys = []
+        if (md5_1) md5_keys << md5_1
+        if (md5_2) md5_keys << md5_2
+
+        grouped[sample_id] << [
+            meta: [
+                id           : sample_id,
+                sample_id    : sample_id,
+                read_type    : read_type,
+                single_end   : single_end,
+                strandedness : strandedness,
+                is_sra       : is_sra,
+                md5_1        : md5_1,
+                md5_2        : md5_2,
+                library      : library
+            ],
+            payload    : payload,
+            input_keys : input_keys,
+            md5_keys   : md5_keys
+        ]
+    }
+
+    // Check for lane-ID collisions (e.g. sample 'A' with 2 rows -> 'A_T1' colliding with sample 'A_T1')
+    def all_sample_ids = grouped.keySet()
+    def assigned_lane_ids = [] as Set
+
+    def output = []
+    grouped.each { sample_id, entries ->
+        def read_types = entries.collect { it.meta.read_type }.unique()
+        if (read_types.size() > 1) {
+            error("Samplesheet error for sample '${sample_id}': multiple rows have conflicting read_type values: ${read_types}")
+        }
+        def strands = entries.collect { it.meta.strandedness }.unique()
+        if (strands.size() > 1) {
+            error("Samplesheet error for sample '${sample_id}': multiple rows have conflicting strandedness values: ${strands}")
+        }
+
+        // Prevent duplicate files, accessions, or identical MD5s across rows of the same sample
+        def seen_inputs = [] as Set
+        def seen_md5s   = [] as Set
+        entries.each { e ->
+            e.input_keys.each { k ->
+                if (!seen_inputs.add(k)) {
+                    error("Samplesheet error for sample '${sample_id}': duplicate input '${k}' across rows would double-count reads.")
+                }
+            }
+            e.md5_keys.each { m ->
+                if (!seen_md5s.add(m)) {
+                    error("Samplesheet error for sample '${sample_id}': duplicate MD5 checksum '${m}' across rows would double-count reads.")
+                }
+            }
+        }
+
+        def n_runs = entries.size()
+        entries.eachWithIndex { e, idx ->
+            def lane_id = (n_runs == 1) ? sample_id : "${sample_id}_T${idx + 1}"
+            if (n_runs > 1 && all_sample_ids.contains(lane_id)) {
+                error("Samplesheet error: generated lane ID '${lane_id}' for multi-run sample '${sample_id}' collides with another sample named '${lane_id}'.")
+            }
+            if (!assigned_lane_ids.add(lane_id)) {
+                error("Samplesheet error: duplicate lane ID '${lane_id}'.")
+            }
+            def lane_meta = e.meta + [
+                id        : lane_id,
+                sample_id : sample_id,
+                n_runs    : n_runs
+            ]
+            output << [ lane_meta, e.payload ]
+        }
+    }
+
+    return output
 }
 
 def toolCitationText() {

@@ -39,14 +39,14 @@
             "title": "Reference genome options",
             "type": "object",
             "fa_icon": "fas fa-dna",
-            "description": "Reference FASTA, annotation (GTF or GFF3), and optional pre-built Bowtie2 index.",
+            "description": "Reference FASTA (plain or .gz), annotation (GTF or GFF3, plain or .gz), and optional pre-built Bowtie2 index.",
             "properties": {
                 "fasta": {
                     "type": "string",
                     "format": "file-path",
                     "exists": true,
                     "pattern": "^\\S+\\.fn?a(sta)?(\\.gz)?$",
-                    "description": "Path to reference genome FASTA file.",
+                    "description": "Path to reference genome FASTA file (.fa/.fasta/.fna, optionally .gz).",
                     "fa_icon": "far fa-file-code"
                 },
                 "gtf": {
@@ -54,7 +54,7 @@
                     "format": "file-path",
                     "exists": true,
                     "pattern": "^\\S+\\.gtf(\\.gz)?$",
-                    "description": "Path to gene annotation in GTF format (supply either --gtf or --gff).",
+                    "description": "Path to gene annotation in GTF format (optionally .gz; supply either --gtf or --gff).",
                     "fa_icon": "fas fa-code-branch"
                 },
                 "gff": {
@@ -62,7 +62,7 @@
                     "format": "file-path",
                     "exists": true,
                     "pattern": "^\\S+\\.gff3?(\\.gz)?$",
-                    "description": "Path to gene annotation in GFF/GFF3 format (auto-converted to GTF with gffread).",
+                    "description": "Path to gene annotation in GFF/GFF3 format (optionally .gz; auto-converted to GTF with gffread).",
                     "fa_icon": "fas fa-code-branch"
                 },
                 "bowtie2_index": {
@@ -74,11 +74,16 @@
             }
         },
         "alignment_and_quantification_options": {
-            "title": "Alignment, deduplication, counting, and coverage options",
+            "title": "Alignment, deduplication, counting, coverage, and archival options",
             "type": "object",
             "fa_icon": "fas fa-sliders-h",
-            "description": "Scientific parameters controlling alignment, duplicate policy, featureCounts, and bigWig coverage.",
+            "description": "Scientific parameters controlling trimming, alignment, duplicate policy, featureCounts, bigWig coverage, and CRAM archival.",
             "properties": {
+                "fastp_detect_adapter_for_pe": {
+                    "type": "boolean",
+                    "default": true,
+                    "description": "Enable --detect_adapter_for_pe in fastp for paired-end reads (set false in myrnaseq_compat)."
+                },
                 "bowtie2_args": {
                     "type": "string",
                     "default": "--very-sensitive-local",
@@ -94,6 +99,12 @@
                     "default": "",
                     "description": "Optional extra arguments passed to minimap2 for Nanopore reads."
                 },
+                "rg_library_mode": {
+                    "type": "string",
+                    "default": "sample",
+                    "enum": ["sample", "row"],
+                    "description": "Default RG LB tag when samplesheet 'library' column is omitted: 'sample' shares LB across lanes of a sample; 'row' matches legacy myRna-seq per-row LB."
+                },
                 "feature_type": {
                     "type": "string",
                     "default": "CDS",
@@ -108,17 +119,34 @@
                     "type": "integer",
                     "default": 2,
                     "minimum": 0,
-                    "description": "Minimum MAPQ threshold for the unique-reads quantification and bigWig branch."
+                    "description": "Minimum MAPQ threshold for unique-reads quantification and coverage of short-read (Illumina) samples."
+                },
+                "min_mapping_quality_nanopore": {
+                    "type": "integer",
+                    "default": 60,
+                    "minimum": 0,
+                    "description": "Minimum MAPQ threshold for unique-reads quantification and coverage of Nanopore samples."
+                },
+                "nanopore_count_mode": {
+                    "type": "string",
+                    "default": "long_primary",
+                    "enum": ["long_primary", "legacy_single"],
+                    "description": "featureCounts mode for Nanopore reads: 'long_primary' (-L --primary) or 'legacy_single' (-C -M / -C for myRna-seq parity)."
                 },
                 "allow_multi_overlap": {
                     "type": "boolean",
-                    "default": false,
-                    "description": "Pass -O to featureCounts to count reads overlapping multiple features."
+                    "default": true,
+                    "description": "Pass -O to featureCounts to count reads overlapping multiple features (matches myRna-seq default)."
                 },
                 "remove_duplicates": {
                     "type": "boolean",
                     "default": false,
-                    "description": "Remove duplicates in Picard MarkDuplicates (applied consistently to BAM, counts, and bigWigs)."
+                    "description": "Remove duplicates in Picard MarkDuplicates (applied consistently to BAM, counts, and bigWigs; incompatible with --write_cram)."
+                },
+                "coverage_ignore_duplicates": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "Opt-in --ignoreDuplicates flag for deepTools bamCoverage (for legacy myRna-seq bigWig parity when remove_duplicates is false)."
                 },
                 "coverage_bin_size": {
                     "type": "integer",
@@ -132,10 +160,20 @@
                     "enum": ["RPKM", "CPM", "BPM", "RPGC", "None"],
                     "description": "Normalization method for deepTools bamCoverage."
                 },
+                "fail_on_zero_counts": {
+                    "type": "boolean",
+                    "default": true,
+                    "description": "Fail the pipeline if any sample has 0 total assigned reads across all features."
+                },
                 "save_bam": {
                     "type": "boolean",
                     "default": false,
-                    "description": "Publish final sorted+indexed BAM/BAI files to outdir/bam (e.g. for myBarcode-Seq)."
+                    "description": "Publish final sorted+indexed BAM/BAI pairs (<sample>.bam + .bam.bai) to outdir/bam (e.g. for myBarcode-Seq)."
+                },
+                "write_cram": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "Write and cryptographically verify a CRAM archive (+ CRAI, MD5, cram_check.tsv) per sample in outdir/cram."
                 },
                 "skip_markduplicates": {
                     "type": "boolean",
@@ -160,15 +198,10 @@
             "fa_icon": "fas fa-file-import",
             "description": "Less common options for the pipeline, typically set in a config file.",
             "properties": {
-                "version": {
-                    "type": "boolean",
-                    "description": "Display version and exit.",
-                    "hidden": true
-                },
+                "version": { "type": "boolean", "hidden": true },
                 "publish_dir_mode": {
                     "type": "string",
                     "default": "copy",
-                    "description": "Method used to save pipeline results to output directory.",
                     "enum": ["symlink", "rellink", "link", "copy", "copyNoFollow", "move"],
                     "hidden": true
                 },
@@ -178,36 +211,17 @@
                     "pattern": "^\\d+(\\.\\d+)?\\.?\\s*(K|M|G|T)?B$",
                     "hidden": true
                 },
-                "monochrome_logs": {
-                    "type": "boolean",
-                    "hidden": true
-                },
-                "multiqc_config": {
-                    "type": "string",
-                    "format": "file-path",
-                    "hidden": true
-                },
-                "multiqc_logo": {
-                    "type": "string",
-                    "hidden": true
-                },
-                "multiqc_methods_description": {
-                    "type": "string"
-                },
-                "validate_params": {
-                    "type": "boolean",
-                    "default": true,
-                    "hidden": true
-                },
+                "monochrome_logs": { "type": "boolean", "hidden": true },
+                "multiqc_config": { "type": "string", "format": "file-path", "hidden": true },
+                "multiqc_logo": { "type": "string", "hidden": true },
+                "multiqc_methods_description": { "type": "string" },
+                "validate_params": { "type": "boolean", "default": true, "hidden": true },
                 "pipelines_testdata_base_path": {
                     "type": "string",
                     "default": "https://raw.githubusercontent.com/nf-core/test-datasets/",
                     "hidden": true
                 },
-                "trace_report_suffix": {
-                    "type": "string",
-                    "hidden": true
-                }
+                "trace_report_suffix": { "type": "string", "hidden": true }
             }
         }
     },

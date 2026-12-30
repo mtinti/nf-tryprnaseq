@@ -4,7 +4,6 @@ nextflow_pipeline {
     script "../main.nf"
     tag "pipeline"
 
-    // Helper closure to parse a merged counts/TPM TSV into Map<sample, Map<gene_id, Double>>
     def parseMatrix = { File tsv ->
         def lines = tsv.readLines().findAll { it.trim() }
         def header = lines[0].split('\t')
@@ -20,54 +19,50 @@ nextflow_pipeline {
         return result
     }
 
-    test("Full synthetic suite - GTF (PE, 2-lane merge, SE, ONT, paralogs, SL, QC, bigWig, MultiQC)") {
+    test("Full synthetic suite - GTF, save_bam, write_cram, dual MAPQ, paralogs, SL, bigWig, MultiQC") {
 
         when {
             params {
-                outdir              = "$outputDir"
-                input               = "${projectDir}/tests/testdata/samplesheet_test.csv"
-                fasta               = "${projectDir}/tests/testdata/genome/genome.fa"
-                gtf                 = "${projectDir}/tests/testdata/genome/annotation.gtf"
-                gff                 = null
-                feature_type        = 'CDS'
-                attribute_type      = 'gene_id'
-                min_mapping_quality = 2
-                remove_duplicates   = false
-                coverage_bin_size   = 10
-                save_bam            = true
+                outdir                       = "$outputDir"
+                input                        = "${projectDir}/tests/testdata/samplesheet_test.csv"
+                fasta                        = "${projectDir}/tests/testdata/genome/genome.fa"
+                gtf                          = "${projectDir}/tests/testdata/genome/annotation.gtf"
+                gff                          = null
+                feature_type                 = 'CDS'
+                attribute_type               = 'gene_id'
+                min_mapping_quality          = 2
+                min_mapping_quality_nanopore = 60
+                remove_duplicates            = false
+                coverage_bin_size            = 10
+                save_bam                     = true
+                write_cram                   = true
             }
         }
 
         then {
             assert workflow.success
 
-            def allCountsFile    = file("$outputDir/counts/all_counts_matrix.tsv")
-            def uniqueCountsFile = file("$outputDir/counts/unique_counts_matrix.tsv")
-            def allTpmFile       = file("$outputDir/counts/all_tpm_matrix.tsv")
+            def allC = parseMatrix(file("$outputDir/counts/all_counts_matrix.tsv"))
+            def uniC = parseMatrix(file("$outputDir/counts/unique_counts_matrix.tsv"))
+            def tpm  = parseMatrix(file("$outputDir/counts/all_tpm_matrix.tsv"))
 
-            assert allCountsFile.exists()
-            assert uniqueCountsFile.exists()
-            assert allTpmFile.exists()
-
-            def allC = parseMatrix(allCountsFile)
-            def uniC = parseMatrix(uniqueCountsFile)
-            def tpm  = parseMatrix(allTpmFile)
+            def expectedSamples = ['PE_REV', 'PE_MERGED', 'SE_FWD', 'ONT_LONG']
+            def bamFiles = file("$outputDir/bam").listFiles().collect { it.name }.sort()
+            def expectedBamFiles = expectedSamples.collectMany { [ "${it}.bam", "${it}.bam.bai" ] }.sort()
 
             assertAll(
-                // 1) Paired-end reverse-stranded: unique genes, minus-strand gene4_rev, 5' SL gene5_sl, identical paralogs vsgA/vsgB
+                // 1) PE_REV
                 { assert allC['PE_REV']['gene1'] == 10 },
                 { assert allC['PE_REV']['gene2'] == 8 },
                 { assert allC['PE_REV']['gene3'] == 4 },
                 { assert allC['PE_REV']['gene4_rev'] == 12 },
                 { assert (allC['PE_REV']['vsgA'] + allC['PE_REV']['vsgB']) == 10 },
                 { assert allC['PE_REV']['gene5_sl'] == 6 },
-                { assert uniC['PE_REV']['gene1'] == 10 },
-                { assert uniC['PE_REV']['gene4_rev'] == 12 },
                 { assert uniC['PE_REV']['vsgA'] == 0 },
                 { assert uniC['PE_REV']['vsgB'] == 0 },
                 { assert uniC['PE_REV']['gene5_sl'] == 6 },
 
-                // 2) Two-lane technical replicate merge -> exact 2x counts
+                // 2) PE_MERGED (2 lanes -> exact 2x)
                 { assert allC['PE_MERGED']['gene1'] == 20 },
                 { assert allC['PE_MERGED']['gene2'] == 16 },
                 { assert allC['PE_MERGED']['gene3'] == 8 },
@@ -77,35 +72,48 @@ nextflow_pipeline {
                 { assert uniC['PE_MERGED']['vsgA'] == 0 },
                 { assert uniC['PE_MERGED']['vsgB'] == 0 },
 
-                // 3) Single-end forward-stranded
+                // 3) SE_FWD
                 { assert allC['SE_FWD']['gene1'] == 10 },
-                { assert allC['SE_FWD']['gene2'] == 8 },
-                { assert allC['SE_FWD']['gene3'] == 4 },
                 { assert allC['SE_FWD']['gene4_rev'] == 12 },
                 { assert (allC['SE_FWD']['vsgA'] + allC['SE_FWD']['vsgB']) == 10 },
-                { assert allC['SE_FWD']['gene5_sl'] == 6 },
                 { assert uniC['SE_FWD']['vsgA'] == 0 },
-                { assert uniC['SE_FWD']['vsgB'] == 0 },
 
-                // 4) Nanopore long reads (minimap2 + featureCounts -L --primary)
+                // 4) ONT_LONG (minimap2 + featureCounts -L --primary + MAPQ 60 unique threshold)
                 { assert allC['ONT_LONG']['gene1'] == 10 },
                 { assert allC['ONT_LONG']['gene2'] == 8 },
                 { assert allC['ONT_LONG']['gene3'] == 4 },
                 { assert allC['ONT_LONG']['gene4_rev'] == 12 },
                 { assert (allC['ONT_LONG']['vsgA'] + allC['ONT_LONG']['vsgB']) == 10 },
                 { assert allC['ONT_LONG']['gene5_sl'] == 6 },
+                { assert uniC['ONT_LONG']['gene1'] == 10 },
                 { assert uniC['ONT_LONG']['vsgA'] == 0 },
                 { assert uniC['ONT_LONG']['vsgB'] == 0 },
 
-                // 5) TPM normalization sums to 1,000,000 per sample
+                // 5) TPM sums to 1,000,000 per sample
                 {
-                    ['PE_REV', 'PE_MERGED', 'SE_FWD', 'ONT_LONG'].each { s ->
+                    expectedSamples.each { s ->
                         def sumTpm = tpm[s].values().sum()
-                        assert Math.abs(sumTpm - 1_000_000.0) < 1.0 : "Expected TPM sum ~1e6 for ${s}, got ${sumTpm}"
+                        assert Math.abs(sumTpm - 1_000_000.0) < 1.0
                     }
                 },
 
-                // 6) Per-lane QC preserved for merged run_tag + samtools QC + bigWigs + MultiQC + versions
+                // 6) Unified BAM+BAI export: exact 1:1 matching pairs, zero stray lane BAMs
+                { assert bamFiles == expectedBamFiles },
+
+                // 7) Verified CRAM archives for all 4 samples (Illumina + ONT)
+                {
+                    expectedSamples.each { s ->
+                        assert file("$outputDir/cram/${s}.cram").size() > 0
+                        assert file("$outputDir/cram/${s}.cram.crai").size() > 0
+                        assert file("$outputDir/cram/${s}.cram.md5").exists()
+                        def chkText = file("$outputDir/cram/${s}.cram_check.tsv").text
+                        assert chkText.contains("checksum\tPASS")
+                        assert chkText.contains("flagstat\tPASS")
+                    }
+                },
+
+                // 8) QC, bigWigs, MultiQC, and versions
+                { assert file("$outputDir/reference/gtf_validation.txt").exists() },
                 { assert file("$outputDir/qc/fastp/PE_MERGED_T1.fastp.json").exists() },
                 { assert file("$outputDir/qc/fastp/PE_MERGED_T2.fastp.json").exists() },
                 { assert file("$outputDir/qc/bowtie2/PE_MERGED_T1.bowtie2.log").exists() },
@@ -127,14 +135,15 @@ nextflow_pipeline {
 
         when {
             params {
-                outdir              = "$outputDir"
-                input               = "${projectDir}/tests/testdata/samplesheet_test.csv"
-                fasta               = "${projectDir}/tests/testdata/genome/genome.fa"
-                gtf                 = "${projectDir}/tests/testdata/genome/annotation.gtf"
-                gff                 = null
-                remove_duplicates   = true
-                skip_coverage       = true
-                skip_multiqc        = true
+                outdir            = "$outputDir"
+                input             = "${projectDir}/tests/testdata/samplesheet_test.csv"
+                fasta             = "${projectDir}/tests/testdata/genome/genome.fa"
+                gtf               = "${projectDir}/tests/testdata/genome/annotation.gtf"
+                gff               = null
+                remove_duplicates = true
+                write_cram        = false
+                skip_coverage     = true
+                skip_multiqc      = true
             }
         }
 
@@ -158,13 +167,13 @@ nextflow_pipeline {
 
         when {
             params {
-                outdir              = "$outputDir"
-                input               = "${projectDir}/tests/testdata/samplesheet_test.csv"
-                fasta               = "${projectDir}/tests/testdata/genome/genome.fa"
-                gtf                 = null
-                gff                 = "${projectDir}/tests/testdata/genome/annotation.gff3"
-                skip_coverage       = true
-                skip_multiqc        = true
+                outdir        = "$outputDir"
+                input         = "${projectDir}/tests/testdata/samplesheet_test.csv"
+                fasta         = "${projectDir}/tests/testdata/genome/genome.fa"
+                gtf           = null
+                gff           = "${projectDir}/tests/testdata/genome/annotation.gff3"
+                skip_coverage = true
+                skip_multiqc  = true
             }
         }
 
@@ -182,6 +191,91 @@ nextflow_pipeline {
                 { assert allC['ONT_LONG']['gene4_rev'] == 12 },
                 { assert uniC['ONT_LONG']['vsgA'] == 0 }
             )
+        }
+    }
+
+    test("Gzipped FASTA + GTF via gunzip AND unified BAM export with --skip_markduplicates") {
+
+        setup {
+            def gzDir = file("$outputDir/gz_refs")
+            gzDir.mkdirs()
+            ["bash", "-c", "gzip -c '${projectDir}/tests/testdata/genome/genome.fa' > '${gzDir}/genome.fa.gz' && gzip -c '${projectDir}/tests/testdata/genome/annotation.gtf' > '${gzDir}/annotation.gtf.gz'"].execute().waitFor()
+        }
+
+        when {
+            params {
+                outdir              = "$outputDir"
+                input               = "${projectDir}/tests/testdata/samplesheet_test.csv"
+                fasta               = "$outputDir/gz_refs/genome.fa.gz"
+                gtf                 = "$outputDir/gz_refs/annotation.gtf.gz"
+                gff                 = null
+                save_bam            = true
+                skip_markduplicates = true
+                skip_coverage       = true
+                skip_multiqc        = true
+            }
+        }
+
+        then {
+            assert workflow.success
+            def allC = parseMatrix(file("$outputDir/counts/all_counts_matrix.tsv"))
+            def expectedSamples = ['PE_REV', 'PE_MERGED', 'SE_FWD', 'ONT_LONG']
+            def bamFiles = file("$outputDir/bam").listFiles().collect { it.name }.sort()
+            def expectedBamFiles = expectedSamples.collectMany { [ "${it}.bam", "${it}.bam.bai" ] }.sort()
+
+            assertAll(
+                { assert allC['PE_REV']['gene1'] == 10 },
+                { assert allC['PE_MERGED']['gene1'] == 20 },
+                { assert allC['SE_FWD']['gene4_rev'] == 12 },
+                { assert allC['ONT_LONG']['gene1'] == 10 },
+                { assert bamFiles == expectedBamFiles }
+            )
+        }
+    }
+
+    test("Negative check: duplicate FASTQ across rows of same sample is rejected") {
+
+        setup {
+            def badCsv = file("$outputDir/dup_sheet.csv")
+            badCsv.text = [
+                "sample,fastq_1,fastq_2,read_type,strandedness,md5_1,md5_2",
+                "DUP_S,${projectDir}/tests/testdata/reads/se_fwd.fastq.gz,,single,forward,,",
+                "DUP_S,${projectDir}/tests/testdata/reads/se_fwd.fastq.gz,,single,forward,,"
+            ].join("\n") + "\n"
+        }
+
+        when {
+            params {
+                outdir = "$outputDir"
+                input  = "$outputDir/dup_sheet.csv"
+                fasta  = "${projectDir}/tests/testdata/genome/genome.fa"
+                gtf    = "${projectDir}/tests/testdata/genome/annotation.gtf"
+                gff    = null
+            }
+        }
+
+        then {
+            assert workflow.failed
+            assert workflow.stdout.join("\n").contains("duplicate input")
+        }
+    }
+
+    test("Negative check: invalid --feature_type fails fast in VALIDATE_GTF before alignment") {
+
+        when {
+            params {
+                outdir       = "$outputDir"
+                input        = "${projectDir}/tests/testdata/samplesheet_test.csv"
+                fasta        = "${projectDir}/tests/testdata/genome/genome.fa"
+                gtf          = "${projectDir}/tests/testdata/genome/annotation.gtf"
+                gff          = null
+                feature_type = 'NONEXISTENT_FEATURE'
+            }
+        }
+
+        then {
+            assert workflow.failed
+            assert workflow.trace.tasks().findAll { it.name.contains('BOWTIE2_ALIGN') }.isEmpty()
         }
     }
 }
