@@ -1,0 +1,79 @@
+repository_type: pipeline
+
+nf_core_version: 3.3.2
+
+lint:
+  files_unchanged:
+    - .prettierignore
+    - .prettierignore
+    - .github/CONTRIBUTING.md
+    - .prettierignore
+    - CODE_OF_CONDUCT.md
+    - assets/nf-core-tryprnaseq_logo_light.png
+    - docs/images/nf-core-tryprnaseq_logo_light.png
+    - docs/images/nf-core-tryprnaseq_logo_dark.png
+    - .github/ISSUE_TEMPLATE/bug_report.yml
+    - .github/CONTRIBUTING.md
+    - .github/PULL_REQUEST_TEMPLATE.md
+    - assets/email_template.txt
+    - docs/README.md
+    - .prettierignore
+  nextflow_config:
+    - manifest.name
+    - manifest.homePage
+    - validation.help.beforeText
+    - validation.help.afterText
+    - validation.summary.beforeText
+    - validation.summary.afterText
+    - process.cpus
+    - process.memory
+    - process.time
+    - custom_config
+    - params.custom_config_version
+    - params.custom_config_base
+  multiqc_config:
+    - report_comment
+  files_exist:
+    - conf/igenomes.config
+    - conf/igenomes_ignored.config
+    - CODE_OF_CONDUCT.md
+    - assets/nf-core-tryprnaseq_logo_light.png
+    - docs/images/nf-core-tryprnaseq_logo_light.png
+    - docs/images/nf-core-tryprnaseq_logo_dark.png
+    - .github/ISSUE_TEMPLATE/config.yml
+    - .github/workflows/awstest.yml
+    - .github/workflows/awsfulltest.yml
+    - conf/igenomes.config
+    - assets/email_template.html
+    - assets/sendmail_template.txt
+    - assets/email_template.txt
+  readme:
+    - nextflow_badge
+    - nfcore_template_badge
+  included_configs: false
+
+template:
+  org: mtinti
+  name: tryprnaseq
+  description: Kinetoplastid and intronless-genome RNA-seq pipeline using genomic
+    Bowtie2, dual all/unique quantification, and Nanopore support
+  author: Michele Tinti
+  version: 0.1.0dev
+  force: true
+  outdir: /Users/mtinti/git_projects/nf-tryprnaseq
+  skip_features:
+    - is_nfcore
+    - igenomes
+    - fastqc
+    - nf_core_configs
+    - gpu
+    - seqera_platform
+    - gitpod
+    - codespaces
+    - vscode
+    - adaptivecard
+    - slackreport
+    - email
+    - rocrate
+    - github_badges
+  is_nfcore: false
