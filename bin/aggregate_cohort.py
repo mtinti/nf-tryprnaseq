@@ -375,9 +375,9 @@ def main(argv: list[str] | None = None) -> int:
             for rt in ("paired", "single", "nanopore"):
                 rt_samples = [s for s in completed if str(samples_meta[s]["read_type"]) == rt]
                 if rt_samples:
-                    mqc_groups.append((rt, rt_samples, f"mtinti/tryprnaseq cohort QC — {rt} (N={len(rt_samples)})"))
+                    mqc_groups.append((rt, rt_samples, f"mtinti/nf-tryprnaseq cohort QC — {rt} (N={len(rt_samples)})"))
         if args.multiqc_mode in ("combined", "both"):
-            mqc_groups.append(("combined", completed, f"mtinti/tryprnaseq cohort QC — all samples (N={len(completed)})"))
+            mqc_groups.append(("combined", completed, f"mtinti/nf-tryprnaseq cohort QC — all samples (N={len(completed)})"))
 
         for group_name, group_samples, title in mqc_groups:
             stage_dir = args.outdir / "multiqc_inputs" / group_name

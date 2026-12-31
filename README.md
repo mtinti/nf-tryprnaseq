@@ -1,16 +1,16 @@
-# mtinti/tryprnaseq
+# mtinti/nf-tryprnaseq
 
-[![Run nf-test](https://github.com/mtinti/tryprnaseq/actions/workflows/nf-test.yml/badge.svg)](https://github.com/mtinti/tryprnaseq/actions/workflows/nf-test.yml)
+[![Run nf-test](https://github.com/mtinti/nf-tryprnaseq/actions/workflows/nf-test.yml/badge.svg)](https://github.com/mtinti/nf-tryprnaseq/actions/workflows/nf-test.yml)
 
 ## Introduction
 
-**mtinti/tryprnaseq** is a lean Nextflow DSL2 RNA-seq pipeline built from pinned [nf-core/modules](https://nf-co.re/modules) for **kinetoplastid and intronless-genome organisms** (such as *Trypanosoma brucei*). It supports Illumina paired-end, Illumina single-end, and Oxford Nanopore long-read datasets from local files, HTTP/HTTPS/FTP URLs, or NCBI SRA accessions (`SRR`/`ERR`/`DRR`), producing genomic alignments, dual **all-reads** and **uniquely-mapped (MAPQ-filtered)** count/TPM/RPKM matrices, BigWig coverage tracks, optional verified CRAM archives, and an integrated MultiQC report.
+**mtinti/nf-tryprnaseq** is a lean Nextflow DSL2 RNA-seq pipeline built from pinned [nf-core/modules](https://nf-co.re/modules) for **kinetoplastid and intronless-genome organisms** (such as *Trypanosoma brucei*). It supports Illumina paired-end, Illumina single-end, and Oxford Nanopore long-read datasets from local files, HTTP/HTTPS/FTP URLs, or NCBI SRA accessions (`SRR`/`ERR`/`DRR`), producing genomic alignments, dual **all-reads** and **uniquely-mapped (MAPQ-filtered)** count/TPM/RPKM matrices, BigWig coverage tracks, optional verified CRAM archives, and an integrated MultiQC report.
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/images/tryprnaseq_metro_map_dark.svg">
     <source media="(prefers-color-scheme: light)" srcset="docs/images/tryprnaseq_metro_map_light.svg">
-    <img alt="mtinti/tryprnaseq workflow metro map" src="docs/images/tryprnaseq_metro_map_light.svg" width="100%">
+    <img alt="mtinti/nf-tryprnaseq workflow metro map" src="docs/images/tryprnaseq_metro_map_light.svg" width="100%">
   </picture>
 </p>
 
@@ -62,7 +62,7 @@ Multiple rows sharing the same `sample` ID are aligned independently (preserving
 
 ## Credits & Citations
 
-`mtinti/tryprnaseq` was developed by Michele Tinti (University of Dundee) using the [nf-core](https://nf-co.re) framework and community modules under the MIT license.
+`mtinti/nf-tryprnaseq` was developed by Michele Tinti (University of Dundee) using the [nf-core](https://nf-co.re) framework and community modules under the MIT license.
 
 > **The nf-core framework for community-curated bioinformatics pipelines.**
 > Philip Ewels, Alexander Peltzer, Sven Fillinger, Harshil Patel, Johannes Alneberg, Andreas Wilm, Maxime Ulysse Garcia, Paolo Di Tommaso & Sven Nahnsen.

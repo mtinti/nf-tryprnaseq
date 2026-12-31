@@ -1,6 +1,6 @@
-# Running `mtinti/tryprnaseq` on the University of Dundee Slurm Cluster
+# Running `mtinti/nf-tryprnaseq` on the University of Dundee Slurm Cluster
 
-The Dundee compute nodes provide fast **node-local `/tmp` scratch** (~380 GB on `hpc-ddu-gpu-[001-008]`, 2.2 TB on `gpu-25` / `gpu-26`) and persistent shared `/cluster` storage, with **no shared scratch filesystem**. Accordingly, `mtinti/tryprnaseq` runs with `executor = 'local'` inside each Slurm job or Slurm array task (`-profile dundee_slurm`) using node-local `$TMPDIR` for Nextflow's `-work-dir`, while sharing a pre-populated read-only Singularity cache and prebuilt Bowtie2 index on `/cluster`.
+The Dundee compute nodes provide fast **node-local `/tmp` scratch** (~380 GB on `hpc-ddu-gpu-[001-008]`, 2.2 TB on `gpu-25` / `gpu-26`) and persistent shared `/cluster` storage, with **no shared scratch filesystem**. Accordingly, `mtinti/nf-tryprnaseq` runs with `executor = 'local'` inside each Slurm job or Slurm array task (`-profile dundee_slurm`) using node-local `$TMPDIR` for Nextflow's `-work-dir`, while sharing a pre-populated read-only Singularity cache and prebuilt Bowtie2 index on `/cluster`.
 
 ---
 

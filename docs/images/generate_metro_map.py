@@ -318,7 +318,7 @@ def build_svg(theme_name: str) -> str:
   <rect width="{w}" height="{h}" rx="20" fill="{c["bg"]}"/>
 
   <!-- Header -->
-  <text x="26" y="48" class="title">mtinti/tryprnaseq</text>
+  <text x="26" y="48" class="title">mtinti/nf-tryprnaseq</text>
   <text x="26" y="78" class="subtitle">Kinetoplastid &amp; intronless-genome RNA-seq · Nextflow DSL2 + nf-core/modules · ENA/SRA, Bowtie2, Nanopore minimap2, dual all/unique</text>
 
   <!-- Stage Columns -->

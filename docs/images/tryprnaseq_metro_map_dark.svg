@@ -33,7 +33,7 @@
   <rect width="1460" height="1020" rx="20" fill="#0D1117"/>
 
   <!-- Header -->
-  <text x="26" y="48" class="title">mtinti/tryprnaseq</text>
+  <text x="26" y="48" class="title">mtinti/nf-tryprnaseq</text>
   <text x="26" y="78" class="subtitle">Kinetoplastid &amp; intronless-genome RNA-seq · Nextflow DSL2 + nf-core/modules · ENA/SRA, Bowtie2, Nanopore minimap2, dual all/unique</text>
 
   <!-- Stage Columns -->
