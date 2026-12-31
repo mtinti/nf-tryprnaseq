@@ -7,7 +7,7 @@ include { GUNZIP as GUNZIP_FASTA                           } from '../modules/nf
 include { GUNZIP as GUNZIP_ANNOTATION                      } from '../modules/nf-core/gunzip/main'
 include { DOWNLOAD_FASTQ                                   } from '../modules/local/download_fastq/main'
 include { SRATOOLS_PREFETCH                                } from '../modules/nf-core/sratools/prefetch/main'
-include { SRATOOLS_FASTERQDUMP                             } from '../modules/nf-core/sratools/fasterqdump/main'
+include { FASTERQDUMP_SAFE as SRATOOLS_FASTERQDUMP         } from '../modules/local/fasterqdump_safe/main'
 include { CHECK_MD5                                        } from '../modules/local/check_md5/main'
 include { GFFREAD                                          } from '../modules/nf-core/gffread/main'
 include { VALIDATE_GTF                                     } from '../modules/local/validate_gtf/main'
