@@ -107,8 +107,11 @@ case "$LAYOUT" in
     paired) (( ${#FASTQ_2[@]} == ${#FASTQ_1[@]} )) || wrong_call "a paired sample needs as many files with -2 as with -1" ;;
     *) wrong_call "the layout is single, paired or nanopore" ;;
 esac
-for file in "$CRAM" "$BAM" "${REFERENCES[@]}" "${FASTQ_1[@]}" ${FASTQ_2[@]+"${FASTQ_2[@]}"}; do
+for file in "$CRAM" "$BAM" "${REFERENCES[@]}"; do
     [[ -s "$file" ]] || cannot_check "The file $file is missing or empty. Move it aside and start the workflow again."
+done
+for file in "${FASTQ_1[@]}" ${FASTQ_2[@]+"${FASTQ_2[@]}"}; do
+    [[ -f "$file" ]] || cannot_check "The FASTQ file $file is missing. Move it aside and start the workflow again."
 done
 REF=${REFERENCES[0]}
 
@@ -131,6 +134,11 @@ first_words() { head -c 300 "$1" 2>/dev/null | tr '\n\t' '  ' | sed 's/ *$//'; }
 is_number() { [[ "$1" =~ ^[0-9]+$ ]]; }
 # The line of samtools checksum for all reads of the file, without its first two columns.
 sums_of() { awk -F'\t' '$1 == "all" && $2 == "all"' "$1" 2>/dev/null | cut -f"$2" | tr '\t' ' '; }
+# True when samtools checksum exited cleanly on a 0-record input (valid header, zero data rows).
+is_empty_checksum_report() {
+    [[ -f "$1" ]] && grep -q '^# Group	QC	count' "$1" \
+        && [[ "$(awk '!/^#/ && NF > 0 { n++ } END { print n + 0 }' "$1")" == "0" ]]
+}
 file_md5() {
     if command -v md5sum > /dev/null 2>&1; then md5sum "$1" | cut -d' ' -f1; else md5 -q "$1"; fi
 }
@@ -298,7 +306,10 @@ fastq_status=$?
 # columns: group, QC, count, flag+seq, +name, +qual, +aux, combined
 fastq_reads=$(sums_of "$WORK/fastq.chk" 3)
 fastq_sums=$(sums_of "$WORK/fastq.chk" 3-6)
-if (( fastq_status != 0 )) || ! is_number "$fastq_reads"; then
+if (( fastq_status == 0 )) && [[ -z "$fastq_reads" ]] && is_empty_checksum_report "$WORK/fastq.chk"; then
+    fastq_reads=0
+    fastq_sums="0 (empty)"
+elif (( fastq_status != 0 )) || ! is_number "$fastq_reads"; then
     fastq_reads="not readable"
     fastq_sums="not readable ($(first_words "$WORK/fastq_to_sam.err")$(first_words "$WORK/fastq_checksum.err"))"
 fi
@@ -308,7 +319,8 @@ cram_records=$(samtools view -@ "$THREADS" -c --input-fmt-option "reference=$REF
 bam_records=$(samtools view -@ "$THREADS" -c "$BAM" 2>> "$WORK/count.err") || bam_records="not readable"
 cram_reads=$(samtools view -@ "$THREADS" -c -F 0x900 --input-fmt-option "reference=$REF" "$CRAM" 2>> "$WORK/count.err") || cram_reads="not readable"
 detail="records: CRAM $cram_records, BAM $bam_records. Reads: CRAM $cram_reads, FASTQ $fastq_reads"
-if is_number "$cram_records" && (( cram_records > 0 )) && [[ "$cram_records" == "$bam_records" && "$cram_reads" == "$fastq_reads" ]]; then
+if is_number "$cram_records" && is_number "$bam_records" && is_number "$fastq_reads" \
+        && [[ "$cram_records" == "$bam_records" && "$cram_reads" == "$fastq_reads" ]]; then
     note read_count pass "$detail"
 else
     note read_count fail "$detail"
@@ -318,7 +330,11 @@ fi
 samtools checksum -@ "$THREADS" -T --input-fmt-option "reference=$REF" -o "$WORK/cram.chk" "$CRAM" 2> "$WORK/cram_checksum.err"
 cram_status=$?
 cram_sums=$(sums_of "$WORK/cram.chk" 3-6)
-(( cram_status == 0 )) && [[ -n "$cram_sums" ]] || cram_sums="not readable ($(first_words "$WORK/cram_checksum.err"))"
+if (( cram_status == 0 )) && [[ -z "$cram_sums" ]] && [[ "$cram_records" == "0" ]] && is_empty_checksum_report "$WORK/cram.chk"; then
+    cram_sums="0 (empty)"
+elif (( cram_status != 0 )) || [[ -z "$cram_sums" ]]; then
+    cram_sums="not readable ($(first_words "$WORK/cram_checksum.err"))"
+fi
 detail="count and sums over flag and bases, name, qualities. FASTQ [$fastq_sums], CRAM [$cram_sums]"
 if (( fastq_status == 0 && cram_status == 0 )) && is_number "$fastq_reads" && [[ "$fastq_sums" == "$cram_sums" ]]; then
     note read_content pass "$detail"
@@ -406,8 +422,16 @@ cram_all_status=$?
 # columns: group, QC, count, flag+seq, +name, +qual, +aux, +chr/pos, +cigar, combined
 bam_all=$(sums_of "$WORK/bam_all.chk" 3-10)
 cram_all=$(sums_of "$WORK/cram_all.chk" 3-10)
-(( bam_status == 0 )) && [[ -n "$bam_all" ]] || bam_all="not readable ($(first_words "$WORK/bam_all.err"))"
-(( cram_all_status == 0 )) && [[ -n "$cram_all" ]] || cram_all="not readable ($(first_words "$WORK/cram_all.err"))"
+if (( bam_status == 0 )) && [[ -z "$bam_all" ]] && [[ "$bam_records" == "0" ]] && is_empty_checksum_report "$WORK/bam_all.chk"; then
+    bam_all="0 0 0 0 0 0 0 0"
+elif (( bam_status != 0 )) || [[ -z "$bam_all" ]]; then
+    bam_all="not readable ($(first_words "$WORK/bam_all.err"))"
+fi
+if (( cram_all_status == 0 )) && [[ -z "$cram_all" ]] && [[ "$cram_records" == "0" ]] && is_empty_checksum_report "$WORK/cram_all.chk"; then
+    cram_all="0 0 0 0 0 0 0 0"
+elif (( cram_all_status != 0 )) || [[ -z "$cram_all" ]]; then
+    cram_all="not readable ($(first_words "$WORK/cram_all.err"))"
+fi
 bam_fields=$(alignment_fields "$WORK/bam_fields.err" "$BAM")
 bam_fields_status=$?
 cram_fields=$(alignment_fields "$WORK/cram_fields.err" --input-fmt-option "reference=$REF" "$CRAM")

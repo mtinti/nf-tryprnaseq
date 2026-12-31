@@ -34,6 +34,8 @@ process BAMCOVERAGE_SAFE {
     def tokens        = args.tokenize()
     def mapq_idx      = tokens.indexOf('--minMappingQuality')
     def min_mapq      = (mapq_idx >= 0 && mapq_idx + 1 < tokens.size()) ? tokens[mapq_idx + 1] : '0'
+    def exclude_flag  = args.contains('--ignoreDuplicates') ? '1028' : '4'
+    def has_blacklist = blacklist ? 'true' : 'false'
 
     def is_cram       = input.Extension == "cram"
     def input_out     = is_cram ? "${input.BaseName}.bam" : "${input}"
@@ -80,10 +82,10 @@ PY
     }
 
     # Explicit samtools precheck under set -e: corrupt/truncated BAMs fail here immediately.
-    usable_reads=\$(samtools view -c -F 4 -q ${min_mapq} "${input_out}")
+    usable_reads=\$(samtools view -c -F ${exclude_flag} -q ${min_mapq} "${input_out}")
 
     if [ "${extension}" = "bigWig" ] && [ "\$usable_reads" -eq 0 ]; then
-        echo "INFO: 0 mapped alignments with MAPQ >= ${min_mapq}; writing all-zero BigWig." >&2
+        echo "INFO: 0 qualifying mapped alignments (exclude_flag=${exclude_flag}, MAPQ >= ${min_mapq}); writing all-zero BigWig." >&2
         write_zero_bigwig
     else
         set +e
@@ -98,8 +100,10 @@ PY
         set -e
         cat bamcoverage.err >&2
         if [ "\$rc" -ne 0 ]; then
-            if [ "${extension}" = "bigWig" ] && [ ! -s "${prefix}.${extension}" ] && grep -q '^ZeroDivisionError' bamcoverage.err; then
-                echo "INFO: bamCoverage raised ZeroDivisionError (0 usable reads after filters); writing all-zero BigWig." >&2
+            # Only fall back to all-zero BigWig on ZeroDivisionError when a blacklist filter
+            # could legitimately remove all remaining qualifying reads.
+            if [ "${extension}" = "bigWig" ] && [ "${has_blacklist}" = "true" ] && [ ! -s "${prefix}.${extension}" ] && grep -q '^ZeroDivisionError' bamcoverage.err; then
+                echo "INFO: bamCoverage raised ZeroDivisionError after blacklist filtering; writing all-zero BigWig." >&2
                 write_zero_bigwig
             else
                 exit "\$rc"

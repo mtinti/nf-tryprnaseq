@@ -51,12 +51,10 @@ process DOWNLOAD_FASTQ {
                 if [ -f "$part" ]; then
                     after=$(wc -c < "$part" | tr -d ' ')
                 fi
-                if [ "$rc" -eq 0 ] || [ "$code" = "416" ]; then
-                    if [ -s "$part" ]; then
-                        rm -f "${part}.err"
-                        mv "$part" "$dest"
-                        return 0
-                    fi
+                if [ "$rc" -eq 0 ] && [ -s "$part" ] && [[ "$code" =~ ^(200|206|226|250)$ ]]; then
+                    rm -f "${part}.err"
+                    mv "$part" "$dest"
+                    return 0
                 fi
                 local err_snippet=""
                 if [ -f "${part}.err" ]; then
@@ -69,8 +67,9 @@ process DOWNLOAD_FASTQ {
                     echo "ERROR: HTTP 404 for ${url}" >&2
                     return 1
                 fi
-                # If server rejects HTTP Range (33), drop partial file before retrying
-                if [ "$rc" -eq 33 ]; then
+                # If server rejects HTTP Range (33) or returns 416 (range unsatisfiable / stale partial),
+                # restart cleanly from byte 0 rather than promoting an unverified partial file.
+                if [ "$rc" -eq 33 ] || [ "$code" = "416" ]; then
                     rm -f "$part"
                 fi
                 # Reset backoff rounds whenever substantial progress (>1 MB) was made

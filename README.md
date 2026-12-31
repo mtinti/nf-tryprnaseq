@@ -51,14 +51,15 @@ SAMPLE_ONT,nanopore.fastq.gz,,nanopore,forward,,,
 SAMPLE_SRA,SRR35542580,,paired,unstranded,,,
 ```
 
-Multiple rows sharing the same `sample` ID are aligned independently (preserving per-lane QC in MultiQC) and merged via `samtools merge` prior to duplicate marking and quantification.
+Multiple rows sharing the same `sample` ID are aligned independently (preserving per-lane QC in MultiQC) and merged via `samtools merge` prior to duplicate marking and quantification. Sample IDs must match `^[A-Za-z0-9][A-Za-z0-9._-]*$` and must not end in reserved tool/MultiQC suffixes (`.bam`, `.bai`, `.cram`, `.crai`, `.fastq`, `.fq`, `.gz`, `.idxstats`, `.flagstat`, `.stats`, `.json`, `.log`, `.tsv`, `.txt`, `.html`, `.bigwig`, `.bedgraph`, `.lane_merged`, `.picard_md`).
 
 > **Nextflow version**: CI tests and validates **Nextflow `25.04.7`** for all command-line parameters (`--write_cram`, `--min_mapping_quality 10`, etc.). On **Nextflow `26.04+`**, supply typed boolean/numeric options via `-params-file params.json` (or run with `NXF_SYNTAX_PARSER=v1`) so `nf-schema` receives typed values rather than raw strings.
 >
-> **Empty inputs & `--write_cram`**: Samples with zero mapped reads (or paired-end libraries trimmed to zero reads) still produce complete count matrices (`ZERO_COUNTS`) and valid all-zero BigWigs. When `--write_cram` is enabled, `cram_check.sh` intentionally rejects completely empty (0-read) FASTQs as broken inputs, while non-empty FASTQs with unmapped reads archive cleanly.
+> **Empty inputs & `--write_cram`**: Samples with zero mapped reads (including empty FASTQs or paired-end libraries trimmed to zero reads) produce complete count matrices (`ZERO_COUNTS` in `*_assignment_qc_mqc.tsv`), valid all-zero BigWigs, and valid verified 0-read CRAM archives (checking `file_end`, `index`, `read_count`, `read_content`, `reference`, and `alignments` while still rejecting any non-empty library that loses reads or writes a broken CRAM).
 >
 > **Output directory hygiene & launcher handoff**: Give each distinct run or Slurm array task its own fresh `--outdir` (while retaining `-work-dir` for `-resume`). Only accept outputs after Nextflow exits `0`, then verify published paths, byte sizes, matrix sample headers, CRAM MD5 digests, and MultiQC source attribution against `pipeline_info/run_inventory.tsv` with:
-> `bin/verify_run_completeness.py --verify-outdir <OUTDIR> --expected-samples <S1,S2,...> [--expect-bam] [--expect-cram] [--expect-coverage] [--require-file multiqc/multiqc_report.html]`
+> `bin/verify_run_completeness.py --verify-outdir <OUTDIR> --expected-samples <S1,S2,...> [--expect-bam] [--expect-cram] [--expect-coverage] [--require-file multiqc/multiqc_report.html] [--custom-multiqc-config]`
+> *(Pass `--custom-multiqc-config` when verifying a run launched with a custom `--multiqc_config`.)*
 
 ## Credits & Citations
 

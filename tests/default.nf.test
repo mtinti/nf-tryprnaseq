@@ -999,7 +999,7 @@ nextflow_pipeline {
         }
     }
 
-    test("Paired-end sample trimmed to 0 reads (10 bp reads) finishes cleanly with ZERO_COUNTS and all-zero bigWigs") {
+    test("Paired-end sample trimmed to 0 reads (10 bp reads) finishes cleanly with ZERO_COUNTS, valid 0-read CRAM, and all-zero bigWigs") {
 
         setup {
             def tmpDir = file("$outputDir/pe_short")
@@ -1027,6 +1027,7 @@ nextflow_pipeline {
                 fasta         = "${projectDir}/tests/testdata/genome/genome.fa"
                 gtf           = "${projectDir}/tests/testdata/genome/annotation.gtf"
                 gff           = null
+                write_cram    = true
                 skip_coverage = false
             }
         }
@@ -1045,12 +1046,14 @@ nextflow_pipeline {
                 { assert allQc['PE_10BP'].status == 'ZERO_COUNTS' },
                 { assert sAll.basesCovered == 13500 && sAll.sumData == 0.0 },
                 { assert sUniq.basesCovered == 13500 && sUniq.sumData == 0.0 },
+                { assertFullCramCheckPass(file("$outputDir/cram/PE_10BP.cram_check.tsv")) },
+                { assertFullCramCheckPass(file("$outputDir/cram/PE_REV.cram_check.tsv")) },
                 {
                     def proc = [
                         'python3', "${projectDir}/bin/verify_run_completeness.py",
                         '--verify-outdir', "$outputDir",
                         '--expected-samples', 'PE_10BP,PE_REV',
-                        '--expect-bam', '--expect-coverage',
+                        '--expect-bam', '--expect-cram', '--expect-coverage',
                         '--require-file', 'multiqc/multiqc_report.html'
                     ].execute()
                     assert proc.waitFor() == 0 : proc.err.text
@@ -1059,7 +1062,7 @@ nextflow_pipeline {
         }
     }
 
-    test("Custom --multiqc_config with user sample cleanup passes VERIFY_MULTIQC without aborting") {
+    test("Custom --multiqc_config with user sample cleanup and exclude_modules passes VERIFY_MULTIQC without aborting") {
 
         setup {
             def tmpDir = file("$outputDir/custom_mqc")
@@ -1069,7 +1072,7 @@ nextflow_pipeline {
                 "sample,fastq_1,fastq_2,read_type,strandedness,md5_1,md5_2",
                 "SE_FWD,${projectDir}/tests/testdata/reads/se_fwd.fastq.gz,,single,forward,,"
             ].join("\n") + "\n"
-            file("$tmpDir/user_mqc.yml").text = "extra_fn_clean_exts:\n  - '_FWD'\n"
+            file("$tmpDir/user_mqc.yml").text = "extra_fn_clean_exts:\n  - '_FWD'\nexclude_modules:\n  - fastp\n"
         }
 
         when {
@@ -1099,7 +1102,7 @@ nextflow_pipeline {
         }
     }
 
-    test("Empty 0-read FASTQ with --write_cram true fails cleanly in CRAM_ARCHIVE (strict archival policy)") {
+    test("Empty 0-read FASTQ with --write_cram true succeeds with verified 0-read CRAM archive and ZERO_COUNTS") {
 
         setup {
             def tmpDir = file("$outputDir/empty_cram")
@@ -1127,8 +1130,25 @@ nextflow_pipeline {
         }
 
         then {
-            assert workflow.failed
-            assert workflow.trace.failed().any { it.name.contains('CRAM_ARCHIVE') }
+            assert workflow.success
+            def allQc = parseQcStatus(file("$outputDir/counts/all_assignment_qc_mqc.tsv"))
+            assertAll(
+                { assert allQc['ONT_EMPTY'].status == 'ZERO_COUNTS' },
+                { assert file("$outputDir/cram/ONT_EMPTY.cram").size() > 0 },
+                { assert file("$outputDir/cram/ONT_EMPTY.cram.crai").size() > 0 },
+                { assert file("$outputDir/cram/ONT_EMPTY.cram.md5").size() > 0 },
+                { assert file("$outputDir/cram/ONT_EMPTY.cram_reference.tsv").size() > 0 },
+                { assertFullCramCheckPass(file("$outputDir/cram/ONT_EMPTY.cram_check.tsv")) },
+                {
+                    def proc = [
+                        'python3', "${projectDir}/bin/verify_run_completeness.py",
+                        '--verify-outdir', "$outputDir",
+                        '--expected-samples', 'ONT_EMPTY',
+                        '--expect-bam', '--expect-cram'
+                    ].execute()
+                    assert proc.waitFor() == 0 : proc.err.text
+                }
+            )
         }
     }
 

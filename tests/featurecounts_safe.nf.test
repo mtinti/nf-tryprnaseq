@@ -1,0 +1,106 @@
+nextflow_process {
+
+    name "Test FEATURECOUNTS_SAFE empty-BAM fallback and non-empty SE-in-PE rejection"
+    script "../modules/local/featurecounts_safe/main.nf"
+    process "FEATURECOUNTS_SAFE"
+    tag "module"
+    tag "ci"
+
+    test("Non-empty single-end BAM misrouted into paired-end FEATURECOUNTS_SAFE fails loudly") {
+
+        setup {
+            def d = file("$outputDir/se_in_pe")
+            d.mkdirs()
+            def sam = file("$d/se.sam")
+            sam.text = [
+                "@HD\tVN:1.6\tSO:coordinate",
+                "@SQ\tSN:test_genome\tLN:5000",
+                "r1\t0\ttest_genome\t250\t60\t50M\t*\t0\t0\t" + ("A" * 50) + "\t" + ("I" * 50)
+            ].join("\n") + "\n"
+            def mkBam = [
+                "docker", "run", "--rm", "--platform=linux/amd64",
+                "-v", "${d}:/d",
+                "community.wave.seqera.io/library/deeptools_samtools:22ef5f45259c4336",
+                "sh", "-c", "samtools view -bS /d/se.sam > /d/se.bam"
+            ].execute()
+            assert mkBam.waitFor() == 0 : mkBam.err.text
+
+            file("$d/fc.config").text = """
+process {
+    withName: 'FEATURECOUNTS_SAFE' {
+        ext.args = '-t CDS -g gene_id -O -B --countReadPairs'
+    }
+}
+"""
+        }
+
+        options "-c $outputDir/se_in_pe/fc.config"
+
+        when {
+            process {
+                """
+                input[0] = [
+                    [ id: 'SE_MISROUTED', single_end: false, strandedness: 'unstranded' ],
+                    [ file("${outputDir}/se_in_pe/se.bam") ],
+                    file("${projectDir}/tests/testdata/genome/annotation.gtf")
+                ]
+                """
+            }
+        }
+
+        then {
+            assert process.failed
+            assert process.stdout.join("\n").contains("non-empty or unreadable BAM")
+        }
+    }
+
+    test("Legitimately 0-record BAM passed to paired-end FEATURECOUNTS_SAFE emits zero-count table") {
+
+        setup {
+            def d = file("$outputDir/empty_pe")
+            d.mkdirs()
+            def sam = file("$d/empty.sam")
+            sam.text = [
+                "@HD\tVN:1.6\tSO:coordinate",
+                "@SQ\tSN:test_genome\tLN:5000"
+            ].join("\n") + "\n"
+            def mkBam = [
+                "docker", "run", "--rm", "--platform=linux/amd64",
+                "-v", "${d}:/d",
+                "community.wave.seqera.io/library/deeptools_samtools:22ef5f45259c4336",
+                "sh", "-c", "samtools view -bS /d/empty.sam > /d/empty.bam"
+            ].execute()
+            assert mkBam.waitFor() == 0 : mkBam.err.text
+
+            file("$d/fc.config").text = """
+process {
+    withName: 'FEATURECOUNTS_SAFE' {
+        ext.args = '-t CDS -g gene_id -O -B --countReadPairs'
+    }
+}
+"""
+        }
+
+        options "-c $outputDir/empty_pe/fc.config"
+
+        when {
+            process {
+                """
+                input[0] = [
+                    [ id: 'PE_ZERO', single_end: false, strandedness: 'reverse' ],
+                    [ file("${outputDir}/empty_pe/empty.bam") ],
+                    file("${projectDir}/tests/testdata/genome/annotation.gtf")
+                ]
+                """
+            }
+        }
+
+        then {
+            assert process.success
+            def cnt = file(process.out.counts.get(0)[1])
+            def sum = file(process.out.summary.get(0)[1])
+            assert cnt.text.contains("gene1")
+            assert sum.text.contains("Assigned\t0")
+        }
+    }
+}

@@ -1,6 +1,6 @@
 {
-    "name": "mtinti/tryprnaseq",
-    "homePage": "https://github.com/mtinti/tryprnaseq",
+    "name": "mtinti/nf-tryprnaseq",
+    "homePage": "https://github.com/mtinti/nf-tryprnaseq",
     "repos": {
         "https://github.com/nf-core/modules.git": {
             "modules": {
@@ -15,13 +15,6 @@
                     "bowtie2/build": {
                         "branch": "master",
                         "git_sha": "796f2973ba567710522580d4d8e4ab18ce8a08cc",
-                        "installed_by": [
-                            "modules"
-                        ]
-                    },
-                    "deeptools/bamcoverage": {
-                        "branch": "master",
-                        "git_sha": "9804fc814f848fd7100b2203e35ff6d5321d031f",
                         "installed_by": [
                             "modules"
                         ]
@@ -42,14 +35,14 @@
                     },
                     "gunzip": {
                         "branch": "master",
-                        "git_sha": "7b3452a23773f687ededb4befd037920e5a51341",
+                        "git_sha": "7b3452a23773f687ededb4befd37920e5a51341",
                         "installed_by": [
                             "modules"
                         ]
                     },
                     "minimap2/align": {
                         "branch": "master",
-                        "git_sha": "7b3452a23773f687ededb4befd037920e5a51341",
+                        "git_sha": "7b3452a23773f687ededb4befd37920e5a51341",
                         "installed_by": [
                             "modules"
                         ]
@@ -70,7 +63,7 @@
                     },
                     "picard/markduplicates": {
                         "branch": "master",
-                        "git_sha": "7b3452a23773f687ededb4befd037920e5a51341",
+                        "git_sha": "7b3452a23773f687ededb4befd37920e5a51341",
                         "installed_by": [
                             "modules"
                         ]
@@ -124,23 +117,9 @@
                             "modules"
                         ]
                     },
-                    "sratools/fasterqdump": {
-                        "branch": "master",
-                        "git_sha": "595d15e7378f8e673074e6adb38b3b66e5eafe9b",
-                        "installed_by": [
-                            "modules"
-                        ]
-                    },
                     "sratools/prefetch": {
                         "branch": "master",
-                        "git_sha": "7b3452a23773f687ededb4befd037920e5a51341",
-                        "installed_by": [
-                            "modules"
-                        ]
-                    },
-                    "subread/featurecounts": {
-                        "branch": "master",
-                        "git_sha": "f72135da1c6152ac6826c8048259eda4bde5b538",
+                        "git_sha": "7b3452a23773f687ededb4befd37920e5a51341",
                         "installed_by": [
                             "modules"
                         ]

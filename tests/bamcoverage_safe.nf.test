@@ -90,4 +90,62 @@ process {
             assert process.stdout.join("\n").contains("Directory not empty")
         }
     }
+
+    test("ZeroDivisionError without blacklist propagates failure instead of writing an all-zero BigWig") {
+
+        setup {
+            def d = file("$outputDir/zde_no_bl")
+            d.mkdirs()
+            def sam = file("$d/valid.sam")
+            sam.text = [
+                "@HD\tVN:1.6\tSO:coordinate",
+                "@SQ\tSN:test_genome\tLN:5000",
+                "r1\t0\ttest_genome\t100\t60\t50M\t*\t0\t0\t" + ("A" * 50) + "\t" + ("I" * 50)
+            ].join("\n") + "\n"
+            def mkBam = [
+                "docker", "run", "--rm", "--platform=linux/amd64",
+                "-v", "${d}:/d",
+                "community.wave.seqera.io/library/deeptools_samtools:22ef5f45259c4336",
+                "sh", "-c", "samtools view -bS /d/valid.sam > /d/valid.bam && samtools index /d/valid.bam"
+            ].execute()
+            assert mkBam.waitFor() == 0 : mkBam.err.text
+
+            def fakeBin = new File(d.toString(), "fake_bamCoverage")
+            fakeBin.text = [
+                "#!/bin/sh",
+                'if [ "$1" = "--version" ]; then echo "bamCoverage 3.5.6"; exit 0; fi',
+                'echo "ZeroDivisionError: float division by zero" >&2',
+                "exit 1"
+            ].join("\n") + "\n"
+            assert fakeBin.setReadable(true, false)
+            assert fakeBin.setExecutable(true, false)
+
+            file("$d/inject.config").text = """
+process {
+    withName: 'BAMCOVERAGE_SAFE' {
+        containerOptions = '-v ${fakeBin.absolutePath}:/opt/wave/.pixi/envs/default/bin/bamCoverage:ro'
+    }
+}
+"""
+        }
+
+        options "-c $outputDir/zde_no_bl/inject.config"
+
+        when {
+            process {
+                """
+                input[0] = [ [ id: 'valid' ], file("${outputDir}/zde_no_bl/valid.bam"), file("${outputDir}/zde_no_bl/valid.bam.bai") ]
+                input[1] = file("${projectDir}/tests/testdata/genome/genome.fa")
+                input[2] = []
+                input[3] = [ [:], [] ]
+                """
+            }
+        }
+
+        then {
+            assert process.failed
+            assert process.out.bigwig.isEmpty()
+            assert process.stdout.join("\n").contains("ZeroDivisionError")
+        }
+    }
 }

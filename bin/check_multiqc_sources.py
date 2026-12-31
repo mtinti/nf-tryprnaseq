@@ -30,13 +30,16 @@ def load_expected_manifest(manifest_path: Path) -> list[tuple[str, str, str, str
         if reader.fieldnames != ["module", "section", "label", "source", "required"]:
             raise ValueError(f"Unexpected header in {manifest_path}: {reader.fieldnames}")
         for row in reader:
+            req_raw = (row["required"] or "").strip()
+            if req_raw not in ("0", "1"):
+                raise ValueError(f"Invalid required flag '{req_raw}' in {manifest_path} (must be '0' or '1')")
             rows.append(
                 (
                     (row["module"] or "").strip(),
                     (row["section"] or "").strip(),
                     (row["label"] or "").strip(),
                     (row["source"] or "").strip(),
-                    (row["required"] or "1").strip() == "1",
+                    req_raw == "1",
                 )
             )
     if not rows:
@@ -98,7 +101,7 @@ def check_sources_file(
         errors.append(f"MultiQC sources file contains zero data rows (header-only): {sources_path}")
 
     for key, count in sorted(seen_labels.items()):
-        if count > 1:
+        if count > 1 and not custom_config:
             errors.append(
                 f"MultiQC sample collision for {key}: {count} sources merged ({sources_by_key[key]})"
             )
@@ -111,12 +114,10 @@ def check_sources_file(
             return checked, errors
 
         if custom_config:
+            # Custom --multiqc_config may legitimately exclude modules or merge lane suffixes;
+            # only reject unexpected/unknown sources outside the run's allowed manifest.
             allowed_src = Counter((m, s, src) for m, s, _lbl, src, _req in exp_rows)
-            required_src = Counter((m, s, src) for m, s, _lbl, src, req in exp_rows if req)
-            missing = sorted((required_src - observed_by_src).elements())
             unexpected = sorted((observed_by_src - allowed_src).elements())
-            if missing:
-                errors.append(f"Missing expected MultiQC source(s): {missing}")
             if unexpected:
                 errors.append(f"Unexpected MultiQC source(s): {unexpected}")
         else:

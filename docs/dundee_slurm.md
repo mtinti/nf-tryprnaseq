@@ -92,7 +92,7 @@ python3 /path/to/nf-tryprnaseq/bin/aggregate_cohort.py \
   --per-sample-dir "$PWD/results_cohort/per_sample" \
   --outdir "$PWD/results_cohort/cohort" \
   --run-multiqc \
-  --multiqc-cmd "apptainer exec --cleanenv --bind $PWD:$PWD $MQC_IMG multiqc"
+  --multiqc-cmd "apptainer exec --cleanenv --bind $PWD:$PWD,/path/to/nf-tryprnaseq:/path/to/nf-tryprnaseq:ro $MQC_IMG multiqc"
 ```
 
 If any tasks are missing or failed, `aggregate_cohort.py` exits non-zero and prints the exact `--array=` index list to resubmit.

@@ -1,0 +1,360 @@
+nextflow_process {
+
+    name "Test Slurm submission wrappers, cohort_utils fingerprinting, locking, and aggregate_cohort hardening"
+    script "../modules/local/verify_run_completeness/main.nf"
+    process "VERIFY_RUN_COMPLETENESS"
+    tag "ci"
+
+    test("Slurm single/array wrappers handle relative paths, typed params.json, fingerprints, locking, staging, and damage repair") {
+
+        options "-stub"
+
+        when {
+            process {
+                """
+                input[0] = 'S1'
+                input[1] = false
+                input[2] = false
+                input[3] = false
+                input[4] = []
+                input[5] = []
+                input[6] = []
+                input[7] = []
+                input[8] = []
+                input[9] = []
+                """
+            }
+        }
+
+        then {
+            assert process.success
+
+            def harnessDir = file("$outputDir/wrapper_harness")
+            harnessDir.mkdirs()
+
+            // Stand-in NEXTFLOW_BIN validating -params-file JSON boolean types and writing verified outputs
+            def fakeNf = new File(harnessDir.toString(), "fake_nextflow")
+            fakeNf.text = '''#!/usr/bin/env python3
+import csv, hashlib, json, os, sys
+from pathlib import Path
+
+call_log = Path(os.environ["FAKE_NF_CALL_LOG"])
+with call_log.open("a", encoding="utf-8") as fh:
+    fh.write(json.dumps(sys.argv[1:]) + "\\n")
+
+if os.environ.get("FAKE_NF_FAIL") == "1":
+    sys.stderr.write("Simulated Nextflow failure\\n")
+    raise SystemExit(2)
+
+pfile = None
+for i, a in enumerate(sys.argv):
+    if a == "-params-file" and i + 1 < len(sys.argv):
+        pfile = Path(sys.argv[i + 1])
+assert pfile is not None and pfile.is_file(), f"Missing -params-file in {sys.argv}"
+params = json.loads(pfile.read_text(encoding="utf-8"))
+
+for bkey in ("save_bam", "write_cram", "skip_coverage", "skip_multiqc"):
+    assert isinstance(params[bkey], bool), f"Expected bool for {bkey}, got {type(params[bkey])}: {params[bkey]!r}"
+
+inp = Path(params["input"])
+outdir = Path(params["outdir"])
+assert inp.is_absolute() and outdir.is_absolute(), f"Expected absolute paths in params.json: {params}"
+
+samples = []
+lanes_by_s = {}
+rt_by_s = {}
+with inp.open("r", encoding="utf-8") as fh:
+    for r in csv.DictReader(fh):
+        s = r["sample"].strip()
+        if s not in lanes_by_s:
+            samples.append(s)
+            lanes_by_s[s] = 0
+            rt_by_s[s] = r["read_type"].strip()
+        lanes_by_s[s] += 1
+samples_sorted = sorted(samples)
+
+def wfile(rel, text):
+    p = outdir / rel
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(text, encoding="utf-8")
+    return p.stat().st_size
+
+inv_rows = []
+hdr = "\\t".join(["Geneid", "Chr", "Start", "End", "Strand", "Length"] + samples_sorted)
+row1 = "\\t".join(["g1", "chr1", "1", "100", "+", "100"] + ["10"] * len(samples_sorted))
+qc_lines = ["# id: qc", "Sample\\tAssigned_Counts\\tSummary_Assigned\\tSummary_Total\\tAssigned_Pct\\tStatus"]
+for s in samples_sorted:
+    qc_lines.append(f"{s}\\t10\\t10\\t10\\t100.00\\tPASS")
+qc_txt = "\\n".join(qc_lines) + "\\n"
+
+for branch in ("all", "unique"):
+    cat = f"counts_{branch}"
+    for fn in (f"{branch}_counts_matrix.tsv", f"{branch}_tpm_matrix.tsv", f"{branch}_rpkm_matrix.tsv"):
+        sz = wfile(f"counts/{fn}", f"{hdr}\\n{row1}\\n")
+        inv_rows.append((cat, "COHORT", f"counts/{fn}", sz))
+    qfn = f"{branch}_assignment_qc_mqc.tsv"
+    sz = wfile(f"counts/{qfn}", qc_txt)
+    inv_rows.append((cat, "COHORT", f"counts/{qfn}", sz))
+
+for s in samples_sorted:
+    for branch in ("all", "unique"):
+        wfile(
+            f"counts/per_sample/{branch}/{s}_{branch}.featureCounts.tsv",
+            f"Geneid\\tChr\\tStart\\tEnd\\tStrand\\tLength\\t{s}.bam\\ng1\\tchr1\\t1\\t100\\t+\\t100\\t10\\n",
+        )
+        wfile(
+            f"qc/featurecounts/{branch}/{s}_{branch}.featureCounts.tsv.summary",
+            f"Status\\t{s}.bam\\nAssigned\\t10\\nUnassigned_NoFeatures\\t0\\n",
+        )
+    wfile(f"qc/samtools/flagstat/{s}.flagstat", "10 + 0 in total\\n")
+    wfile(f"qc/samtools/idxstats/{s}.idxstats", "chr1\\t1000\\t10\\t0\\n")
+    wfile(f"qc/samtools/stats/{s}.stats", "SN\\traw total sequences:\\t10\\n")
+    if rt_by_s[s] != "nanopore":
+        if lanes_by_s[s] == 1:
+            wfile(f"qc/fastp/{s}.fastp.json", "{}\\n")
+        else:
+            for i in range(1, lanes_by_s[s] + 1):
+                wfile(f"qc/fastp/{s}_T{i}.fastp.json", "{}\\n")
+    if params["save_bam"]:
+        for ext in ("bam", "bam.bai"):
+            sz = wfile(f"bam/{s}.{ext}", f"bam_{s}_{ext}\\n")
+            inv_rows.append(("bam", s, f"bam/{s}.{ext}", sz))
+    if params["write_cram"]:
+        c_bytes = f"cram_{s}\\n".encode()
+        i_bytes = f"crai_{s}\\n".encode()
+        (outdir / "cram").mkdir(parents=True, exist_ok=True)
+        (outdir / f"cram/{s}.cram").write_bytes(c_bytes)
+        (outdir / f"cram/{s}.cram.crai").write_bytes(i_bytes)
+        md5_txt = (
+            f"{hashlib.md5(c_bytes).hexdigest()}  {s}.cram\\n"
+            f"{hashlib.md5(i_bytes).hexdigest()}  {s}.cram.crai\\n"
+        )
+        chk_txt = "\\n".join([
+            "check\\tresult\\tdetail",
+            "file_end\\tpass\\tok",
+            "index\\tpass\\tok",
+            "read_count\\tpass\\tok",
+            "read_content\\tpass\\tok",
+            "reference\\tpass\\tok",
+            "alignments\\tpass\\tok",
+        ]) + "\\n"
+        inv_rows.append(("cram", s, f"cram/{s}.cram", len(c_bytes)))
+        inv_rows.append(("cram", s, f"cram/{s}.cram.crai", len(i_bytes)))
+        inv_rows.append(("cram", s, f"cram/{s}.cram.md5", wfile(f"cram/{s}.cram.md5", md5_txt)))
+        inv_rows.append(("cram", s, f"cram/{s}.cram_check.tsv", wfile(f"cram/{s}.cram_check.tsv", chk_txt)))
+        inv_rows.append(("cram", s, f"cram/{s}.cram_reference.tsv", wfile(f"cram/{s}.cram_reference.tsv", "chr1\\t1000\\tabc\\n")))
+    if not params["skip_coverage"]:
+        inv_rows.append(("coverage_all", s, f"coverage/all/{s}_all.bigWig", wfile(f"coverage/all/{s}_all.bigWig", "bw\\n")))
+        inv_rows.append(("coverage_unique", s, f"coverage/unique/{s}_unique.bigWig", wfile(f"coverage/unique/{s}_unique.bigWig", "bw\\n")))
+
+inv_lines = ["category\\tsample\\trelpath\\tbytes"] + [f"{c}\\t{s}\\t{r}\\t{b}" for c, s, r, b in sorted(inv_rows)]
+wfile("pipeline_info/run_inventory.tsv", "\\n".join(inv_lines) + "\\n")
+'''
+            assert fakeNf.setExecutable(true, false)
+
+            def pyTest = new File(harnessDir.toString(), "test_wrappers.py")
+            pyTest.text = '''
+import json
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+repo = Path(sys.argv[1]).resolve()
+work = Path(sys.argv[2]).resolve()
+fake_nf = work / "fake_nextflow"
+call_log = work / "fake_nf_calls.log"
+
+submit_dir = work / "submit_cwd"
+submit_dir.mkdir()
+scratch = work / "scratch"
+scratch.mkdir()
+sif_cache = work / "sif_cache"
+sif_cache.mkdir()
+
+fasta = submit_dir / "ref.fa"
+gtf = submit_dir / "ref.gtf"
+fq1 = submit_dir / "s1.fastq.gz"
+fq2 = submit_dir / "s2.fastq.gz"
+fasta.write_text(">chr1\\nACGT\\n", encoding="utf-8")
+gtf.write_text('chr1\\t.\\tCDS\\t1\\t4\\t.\\t+\\t0\\tgene_id "g1";\\n', encoding="utf-8")
+fq1.write_text("dummy1\\n", encoding="utf-8")
+fq2.write_text("dummy2\\n", encoding="utf-8")
+
+sheet = submit_dir / "samples.csv"
+sheet.write_text(
+    f"sample,fastq_1,fastq_2,read_type,strandedness,md5_1,md5_2\\n"
+    f"S1,{fq1},,single,forward,,\\n",
+    encoding="utf-8",
+)
+
+base_env = os.environ.copy()
+base_env.update({
+    "SLURM_JOB_ID": "9001",
+    "SLURM_SUBMIT_DIR": str(submit_dir),
+    "PIPELINE_DIR": str(repo),
+    "NEXTFLOW_BIN": str(fake_nf),
+    "FAKE_NF_CALL_LOG": str(call_log),
+    "SCRATCH": str(scratch),
+    "SIF_CACHE": str(sif_cache),
+    "PROFILES": "docker",
+    "INPUT": "samples.csv",
+    "FASTA": "ref.fa",
+    "GTF": "ref.gtf",
+    "WRITE_CRAM": "true",
+    "SKIP_COVERAGE": "false",
+    "SKIP_MULTIQC": "true",
+})
+
+# 1) Single-job wrapper with RELATIVE OUTDIR + INPUT -> persists in submit_cwd/single_out after cleanup!
+e1 = base_env.copy()
+e1["OUTDIR"] = "single_out"
+r1 = subprocess.run(["bash", str(repo / "scripts/submit_nextflow_slurm.sh")], cwd=submit_dir, env=e1, capture_output=True, text=True)
+assert r1.returncode == 0, f"Single wrapper failed:\\n{r1.stdout}\\n{r1.stderr}"
+assert (submit_dir / "single_out/counts/all_counts_matrix.tsv").is_file()
+assert (submit_dir / "single_out/cram/S1.cram").is_file()
+assert not (scratch / "tryprnaseq_9001").exists(), "JOBTMP was not cleaned up"
+
+# 2) Array wrapper with RELATIVE OUTROOT -> persists in submit_cwd/cohort_out/per_sample/S1 + v2 marker!
+e2 = base_env.copy()
+e2["SLURM_ARRAY_JOB_ID"] = "9002"
+e2["SLURM_ARRAY_TASK_ID"] = "1"
+e2["OUTROOT"] = "cohort_out"
+r2 = subprocess.run(["bash", str(repo / "scripts/submit_nextflow_slurm_array.sh")], cwd=submit_dir, env=e2, capture_output=True, text=True)
+assert r2.returncode == 0, f"Array wrapper failed:\\n{r2.stdout}\\n{r2.stderr}"
+s1_out = submit_dir / "cohort_out/per_sample/S1"
+marker = json.loads((s1_out / ".verified_ok").read_text(encoding="utf-8"))
+assert marker["schema_version"] == 2 and marker["sample"] == "S1"
+assert not (submit_dir / "cohort_out/.locks/S1.lock").exists()
+calls_after_2 = len(call_log.read_text(encoding="utf-8").splitlines())
+assert calls_after_2 == 2
+
+# 3) Unchanged retry -> SKIP without calling fake_nextflow again!
+e3 = e2.copy()
+e3["SLURM_ARRAY_JOB_ID"] = "9003"
+r3 = subprocess.run(["bash", str(repo / "scripts/submit_nextflow_slurm_array.sh")], cwd=submit_dir, env=e3, capture_output=True, text=True)
+assert r3.returncode == 0 and "SKIP" in r3.stdout, f"Expected SKIP:\\n{r3.stdout}\\n{r3.stderr}"
+assert len(call_log.read_text(encoding="utf-8").splitlines()) == calls_after_2
+
+# 4) Active lock refuses concurrent overwrite!
+lock_dir = submit_dir / "cohort_out/.locks/S1.lock"
+lock_dir.mkdir(parents=True)
+r_lock = subprocess.run(["bash", str(repo / "scripts/submit_nextflow_slurm_array.sh")], cwd=submit_dir, env=e3, capture_output=True, text=True)
+assert r_lock.returncode != 0 and "holds lock" in r_lock.stderr
+lock_dir.rmdir()
+
+# 5) Failed FORCE_RERUN preserves previous good S1 output via staging!
+e5 = e2.copy()
+e5["SLURM_ARRAY_JOB_ID"] = "9005"
+e5["FORCE_RERUN"] = "1"
+e5["FAKE_NF_FAIL"] = "1"
+r5 = subprocess.run(["bash", str(repo / "scripts/submit_nextflow_slurm_array.sh")], cwd=submit_dir, env=e5, capture_output=True, text=True)
+assert r5.returncode != 0
+assert (s1_out / ".verified_ok").is_file() and (s1_out / "cram/S1.cram").is_file(), "Failed rerun destroyed good prior output!"
+
+# 6) Delete a published file while .verified_ok stays -> wrapper detects damage and repairs automatically!
+(s1_out / "cram/S1.cram").unlink()
+e6 = e2.copy()
+e6["SLURM_ARRAY_JOB_ID"] = "9006"
+r6 = subprocess.run(["bash", str(repo / "scripts/submit_nextflow_slurm_array.sh")], cwd=submit_dir, env=e6, capture_output=True, text=True)
+assert r6.returncode == 0 and "re-running to repair" in r6.stderr, f"Expected auto-repair:\\n{r6.stdout}\\n{r6.stderr}"
+assert (s1_out / "cram/S1.cram").is_file()
+
+# 7) aggregate_cohort.py with RELATIVE --outdir succeeds!
+r_agg = subprocess.run(
+    [
+        sys.executable, str(repo / "bin/aggregate_cohort.py"),
+        "--samplesheet", "samples.csv",
+        "--per-sample-dir", "cohort_out/per_sample",
+        "--outdir", "agg_rel_out",
+    ],
+    cwd=submit_dir,
+    capture_output=True,
+    text=True,
+)
+assert r_agg.returncode == 0, f"Relative aggregate_cohort.py failed:\\n{r_agg.stdout}\\n{r_agg.stderr}"
+assert (submit_dir / "agg_rel_out/counts/all_counts_matrix.tsv").is_file()
+
+# 8) Deleting CRAM after verification is caught by aggregate_cohort.py (both v2 marker AND legacy v1 marker)!
+(s1_out / "cram/S1.cram").unlink()
+r_agg_bad = subprocess.run(
+    [
+        sys.executable, str(repo / "bin/aggregate_cohort.py"),
+        "--samplesheet", "samples.csv",
+        "--per-sample-dir", "cohort_out/per_sample",
+        "--outdir", "agg_bad_v2",
+    ],
+    cwd=submit_dir,
+    capture_output=True,
+    text=True,
+)
+assert r_agg_bad.returncode != 0 and "Published outputs damaged" in r_agg_bad.stderr
+(s1_out / ".verified_ok").write_text("sample=S1\\n", encoding="utf-8")
+shutil.rmtree(s1_out / "cram")
+r_agg_v1_bad = subprocess.run(
+    [
+        sys.executable, str(repo / "bin/aggregate_cohort.py"),
+        "--samplesheet", "samples.csv",
+        "--per-sample-dir", "cohort_out/per_sample",
+        "--outdir", "agg_bad_v1",
+    ],
+    cwd=submit_dir,
+    capture_output=True,
+    text=True,
+)
+assert r_agg_v1_bad.returncode != 0 and "Published outputs damaged" in r_agg_v1_bad.stderr
+e_fix = e2.copy()
+e_fix["SLURM_ARRAY_JOB_ID"] = "9007"
+e_fix["FORCE_RERUN"] = "1"
+assert subprocess.run(["bash", str(repo / "scripts/submit_nextflow_slurm_array.sh")], cwd=submit_dir, env=e_fix, capture_output=True, text=True).returncode == 0
+
+# 9) Modified samplesheet (adding lane 2 to S1) -> array wrapper aborts on fingerprint mismatch AND aggregate_cohort aborts!
+sheet.write_text(
+    f"sample,fastq_1,fastq_2,read_type,strandedness,md5_1,md5_2\\n"
+    f"S1,{fq1},,single,forward,,\\n"
+    f"S1,{fq2},,single,forward,,\\n",
+    encoding="utf-8",
+)
+e9 = e2.copy()
+e9["SLURM_ARRAY_JOB_ID"] = "9009"
+r9 = subprocess.run(["bash", str(repo / "scripts/submit_nextflow_slurm_array.sh")], cwd=submit_dir, env=e9, capture_output=True, text=True)
+assert r9.returncode != 0 and "mismatch" in r9.stderr.lower(), f"Expected fingerprint mismatch:\\n{r9.stdout}\\n{r9.stderr}"
+r_agg_stale = subprocess.run(
+    [
+        sys.executable, str(repo / "bin/aggregate_cohort.py"),
+        "--samplesheet", "samples.csv",
+        "--per-sample-dir", "cohort_out/per_sample",
+        "--outdir", "agg_stale",
+    ],
+    cwd=submit_dir,
+    capture_output=True,
+    text=True,
+)
+assert r_agg_stale.returncode != 0 and "Stale/mismatched" in r_agg_stale.stderr
+
+# 10) Unsafe sample IDs and populated blank-sample row are rejected before touching OUTROOT!
+for bad_label, bad_row in [
+    ("traversal", f"../evil,{fq1},,single,forward,,"),
+    ("reserved_ext", f"bad.bam,{fq1},,single,forward,,"),
+    ("blank_id", f",{fq1},,single,forward,,"),
+]:
+    bad_csv = submit_dir / f"bad_{bad_label}.csv"
+    bad_csv.write_text(f"sample,fastq_1,fastq_2,read_type,strandedness,md5_1,md5_2\\n{bad_row}\\n", encoding="utf-8")
+    eb = e2.copy()
+    eb["SLURM_ARRAY_JOB_ID"] = f"9100_{bad_label}"
+    eb["INPUT"] = bad_csv.name
+    rb = subprocess.run(["bash", str(repo / "scripts/submit_nextflow_slurm_array.sh")], cwd=submit_dir, env=eb, capture_output=True, text=True)
+    assert rb.returncode != 0, f"Expected rejection for {bad_label}"
+
+print("ALL SLURM WRAPPER & AGGREGATOR TESTS PASSED")
+'''
+            def proc = ["python3", pyTest.toString(), "${projectDir}", harnessDir.toString()].execute()
+            def out = new StringBuilder()
+            def err = new StringBuilder()
+            proc.waitForProcessOutput(out, err)
+            assert proc.exitValue() == 0 : "Wrapper harness failed:\nSTDOUT:\n${out}\nSTDERR:\n${err}"
+            assert out.toString().contains("ALL SLURM WRAPPER & AGGREGATOR TESTS PASSED")
+        }
+    }
+}

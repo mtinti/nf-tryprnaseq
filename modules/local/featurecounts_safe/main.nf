@@ -55,14 +55,45 @@ process FEATURECOUNTS_SAFE {
 
     if [ "\$rc" -ne 0 ]; then
         if [ "${is_paired_str}" = "true" ] && grep -q 'No paired-end reads were detected' fc.err; then
-            echo "INFO: Paired-end BAM has 0 paired reads (e.g. empty after trimming); re-running featureCounts without -p/--countReadPairs to emit zero counts." >&2
-            featureCounts \\
-                ${fallback_args} \\
-                -T ${task.cpus} \\
-                -a ${annotation} \\
-                -s ${strandedness} \\
-                -o ${prefix}.featureCounts.tsv \\
-                ${bams.join(' ')}
+            # Independently verify every input BAM has 0 alignment records before relaxing -p,
+            # so a nonempty single-end BAM misrouted into a paired-end task still fails loudly.
+            all_bams_empty=1
+            for bam_f in ${bams.join(' ')}; do
+                if ! gzip -dc < "\$bam_f" | perl -e '
+                    use strict;
+                    use warnings;
+                    binmode STDIN;
+                    my (\$m, \$b, \$s, \$r, \$n);
+                    read(STDIN, \$m, 4) == 4 && \$m eq "BAM\\x01" or exit 2;
+                    read(STDIN, \$b, 4) == 4 or exit 2;
+                    my \$lt = unpack("V", \$b);
+                    read(STDIN, \$s, \$lt) == \$lt or exit 2;
+                    read(STDIN, \$b, 4) == 4 or exit 2;
+                    my \$nr = unpack("V", \$b);
+                    for (1..\$nr) {
+                        read(STDIN, \$b, 4) == 4 or exit 2;
+                        my \$ln = unpack("V", \$b);
+                        read(STDIN, \$r, \$ln + 4) == \$ln + 4 or exit 2;
+                    }
+                    exit(read(STDIN, \$n, 1) == 0 ? 0 : 1);
+                '; then
+                    all_bams_empty=0
+                    break
+                fi
+            done
+            if [ "\$all_bams_empty" -eq 1 ]; then
+                echo "INFO: Paired-end BAM has 0 alignment records (e.g. empty after trimming); re-running featureCounts without -p/--countReadPairs to emit zero counts." >&2
+                featureCounts \\
+                    ${fallback_args} \\
+                    -T ${task.cpus} \\
+                    -a ${annotation} \\
+                    -s ${strandedness} \\
+                    -o ${prefix}.featureCounts.tsv \\
+                    ${bams.join(' ')}
+            else
+                echo "ERROR: Paired-end featureCounts failed on a non-empty or unreadable BAM; preserving original error." >&2
+                exit "\$rc"
+            fi
         else
             exit "\$rc"
         fi
