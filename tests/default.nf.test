@@ -48,6 +48,27 @@ nextflow_pipeline {
         }
     }
 
+    // Parse UCSC BigWig binary header totalSummary (basesCovered + sumData; zero external tools)
+    def readBigWigSummary = { File bw ->
+        def raf = new java.io.RandomAccessFile(bw, 'r')
+        try {
+            def hdr = new byte[64]
+            raf.readFully(hdr)
+            def bb = java.nio.ByteBuffer.wrap(hdr).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+            int magic = bb.getInt(0)
+            assert magic == (int) 0x888FFC26 : "Unexpected BigWig magic in ${bw.name}"
+            long totalSummaryOffset = bb.getLong(44)
+            assert totalSummaryOffset > 0 : "Missing totalSummaryOffset in ${bw.name}"
+            raf.seek(totalSummaryOffset)
+            def sumBytes = new byte[40]
+            raf.readFully(sumBytes)
+            def sb = java.nio.ByteBuffer.wrap(sumBytes).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+            return [ basesCovered: sb.getLong(0), sumData: sb.getDouble(24) ]
+        } finally {
+            raf.close()
+        }
+    }
+
     test("Full synthetic suite - GTF, save_bam, full 6-check CRAM, dual MAPQ, paralogs, SL, bigWig, MultiQC") {
 
         when {
@@ -89,24 +110,31 @@ nextflow_pipeline {
                     }
                 },
 
-                // 1) PE_REV
+                // 1) PE_REV (includes -B half-mapped exclusion on gene2 & -O multi-overlap on ovlA/ovlB)
                 { assert allC['PE_REV']['gene1'] == 10 },
                 { assert allC['PE_REV']['gene2'] == 8 },
                 { assert allC['PE_REV']['gene3'] == 4 },
                 { assert allC['PE_REV']['gene4_rev'] == 12 },
                 { assert (allC['PE_REV']['vsgA'] + allC['PE_REV']['vsgB']) == 10 },
                 { assert allC['PE_REV']['gene5_sl'] == 6 },
+                { assert allC['PE_REV']['ovlA'] == 4 },
+                { assert allC['PE_REV']['ovlB'] == 4 },
+                { assert uniC['PE_REV']['gene2'] == 8 },
                 { assert uniC['PE_REV']['vsgA'] == 0 },
                 { assert uniC['PE_REV']['vsgB'] == 0 },
                 { assert uniC['PE_REV']['gene5_sl'] == 6 },
+                { assert uniC['PE_REV']['ovlA'] == 4 },
+                { assert uniC['PE_REV']['ovlB'] == 4 },
 
-                // 2) PE_MERGED (2 lanes -> exact 2x)
+                // 2) PE_MERGED (2 lanes -> exact 2x, including -O multi-overlap)
                 { assert allC['PE_MERGED']['gene1'] == 20 },
                 { assert allC['PE_MERGED']['gene2'] == 16 },
                 { assert allC['PE_MERGED']['gene3'] == 8 },
                 { assert allC['PE_MERGED']['gene4_rev'] == 24 },
                 { assert (allC['PE_MERGED']['vsgA'] + allC['PE_MERGED']['vsgB']) == 20 },
                 { assert allC['PE_MERGED']['gene5_sl'] == 12 },
+                { assert allC['PE_MERGED']['ovlA'] == 8 },
+                { assert allC['PE_MERGED']['ovlB'] == 8 },
                 { assert uniC['PE_MERGED']['vsgA'] == 0 },
                 { assert uniC['PE_MERGED']['vsgB'] == 0 },
 
@@ -114,18 +142,24 @@ nextflow_pipeline {
                 { assert allC['SE_FWD']['gene1'] == 10 },
                 { assert allC['SE_FWD']['gene4_rev'] == 12 },
                 { assert (allC['SE_FWD']['vsgA'] + allC['SE_FWD']['vsgB']) == 10 },
+                { assert allC['SE_FWD']['ovlA'] == 4 },
+                { assert allC['SE_FWD']['ovlB'] == 4 },
                 { assert uniC['SE_FWD']['vsgA'] == 0 },
 
-                // 4) ONT_LONG (minimap2 + featureCounts -L --primary + MAPQ 60 unique threshold)
+                // 4) ONT_LONG (minimap2 + -L --primary + -O + distinct ONT MAPQ 60 filtering ontMidA [MAPQ 26-29])
                 { assert allC['ONT_LONG']['gene1'] == 10 },
                 { assert allC['ONT_LONG']['gene2'] == 8 },
                 { assert allC['ONT_LONG']['gene3'] == 4 },
                 { assert allC['ONT_LONG']['gene4_rev'] == 12 },
                 { assert (allC['ONT_LONG']['vsgA'] + allC['ONT_LONG']['vsgB']) == 10 },
                 { assert allC['ONT_LONG']['gene5_sl'] == 6 },
+                { assert allC['ONT_LONG']['ovlA'] == 4 },
+                { assert allC['ONT_LONG']['ovlB'] == 4 },
+                { assert allC['ONT_LONG']['ontMidA'] == 6 },
                 { assert uniC['ONT_LONG']['gene1'] == 10 },
                 { assert uniC['ONT_LONG']['vsgA'] == 0 },
                 { assert uniC['ONT_LONG']['vsgB'] == 0 },
+                { assert uniC['ONT_LONG']['ontMidA'] == 0 },
 
                 // 5) TPM sums to 1,000,000 per sample
                 {
@@ -161,7 +195,7 @@ nextflow_pipeline {
                     }
                 },
 
-                // 9) QC, bigWigs, MultiQC, and versions
+                // 9) QC, MAPQ-filtered bigWigs (all covers strictly more bases than unique), MultiQC, and versions
                 { assert file("$outputDir/reference/gtf_validation.txt").exists() },
                 { assert file("$outputDir/qc/fastp/PE_MERGED_T1.fastp.json").exists() },
                 { assert file("$outputDir/qc/fastp/PE_MERGED_T2.fastp.json").exists() },
@@ -171,9 +205,22 @@ nextflow_pipeline {
                 { assert file("$outputDir/qc/samtools/flagstat/ONT_LONG.flagstat").exists() },
                 { assert file("$outputDir/qc/samtools/stats/PE_REV.stats").exists() },
                 { assert file("$outputDir/qc/md5/PE_REV.md5.verified").exists() },
-                { assert file("$outputDir/coverage/all/PE_REV_all.bigWig").size() > 0 },
-                { assert file("$outputDir/coverage/unique/PE_REV_unique.bigWig").size() > 0 },
-                { assert file("$outputDir/coverage/all/ONT_LONG_all.bigWig").size() > 0 },
+                {
+                    def peAllBw   = file("$outputDir/coverage/all/PE_REV_all.bigWig")
+                    def peUniqBw  = file("$outputDir/coverage/unique/PE_REV_unique.bigWig")
+                    def ontAllBw  = file("$outputDir/coverage/all/ONT_LONG_all.bigWig")
+                    def ontUniqBw = file("$outputDir/coverage/unique/ONT_LONG_unique.bigWig")
+                    def peAll     = readBigWigSummary(peAllBw)
+                    def peUniq    = readBigWigSummary(peUniqBw)
+                    def ontAll    = readBigWigSummary(ontAllBw)
+                    def ontUniq   = readBigWigSummary(ontUniqBw)
+                    assert peAll.basesCovered == 13500 && peUniq.basesCovered == 13500
+                    assert peUniq.sumData > 0 && Math.abs(peAll.sumData - peUniq.sumData) > 1.0
+                    assert path(peAllBw.toString()).md5 != path(peUniqBw.toString()).md5
+                    assert ontAll.basesCovered == 13500 && ontUniq.basesCovered == 13500
+                    assert ontUniq.sumData > 0 && Math.abs(ontAll.sumData - ontUniq.sumData) > 1.0
+                    assert path(ontAllBw.toString()).md5 != path(ontUniqBw.toString()).md5
+                },
                 { assert file("$outputDir/multiqc/multiqc_report.html").exists() },
                 { assert file("$outputDir/pipeline_info/tryprnaseq_software_mqc_versions.yml").exists() }
             )
@@ -429,6 +476,34 @@ nextflow_pipeline {
             params {
                 outdir = "$outputDir"
                 input  = "$outputDir/dup_sheet.csv"
+                fasta  = "${projectDir}/tests/testdata/genome/genome.fa"
+                gtf    = "${projectDir}/tests/testdata/genome/annotation.gtf"
+                gff    = null
+            }
+        }
+
+        then {
+            assert workflow.failed
+            assert workflow.stdout.join("\n").contains("duplicate input")
+            assert workflow.trace.tasks().isEmpty()
+        }
+    }
+
+    test("Negative check: ENA ftp:// and https:// URL aliases for the same file are rejected as duplicates") {
+
+        setup {
+            def aliasCsv = file("$outputDir/ena_alias.csv")
+            aliasCsv.text = [
+                "sample,fastq_1,fastq_2,read_type,strandedness,md5_1,md5_2",
+                "ENA_DUP,ftp://ftp.sra.ebi.ac.uk/vol1/fastq/ERR000/ERR000001/ERR000001.fastq.gz,,single,forward,,",
+                "ENA_DUP,https://ftp.sra.ebi.ac.uk/vol1/fastq/ERR000/ERR000001/ERR000001.fastq.gz,,single,forward,,"
+            ].join("\n") + "\n"
+        }
+
+        when {
+            params {
+                outdir = "$outputDir"
+                input  = "$outputDir/ena_alias.csv"
                 fasta  = "${projectDir}/tests/testdata/genome/genome.fa"
                 gtf    = "${projectDir}/tests/testdata/genome/annotation.gtf"
                 gff    = null

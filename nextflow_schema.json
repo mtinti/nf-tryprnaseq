@@ -91,7 +91,7 @@
                 },
                 "bowtie2_args": {
                     "type": "string",
-                    "default": "--very-sensitive-local",
+                    "default": "--very-sensitive-local --reorder",
                     "description": "Extra arguments passed to Bowtie2 alignment."
                 },
                 "minimap2_preset": {

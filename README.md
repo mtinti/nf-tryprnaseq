@@ -53,6 +53,8 @@ SAMPLE_SRA,SRR35542580,,paired,unstranded,,,
 
 Multiple rows sharing the same `sample` ID are aligned independently (preserving per-lane QC in MultiQC) and merged via `samtools merge` prior to duplicate marking and quantification.
 
+> **Output directory hygiene**: Give each distinct run or Slurm array task its own fresh `--outdir` (while retaining `-work-dir` for `-resume`). The published `counts/*_matrix.tsv` header is the authoritative sample list for that run.
+
 ## Credits & Citations
 
 `mtinti/tryprnaseq` was developed by Michele Tinti (University of Dundee) using the [nf-core](https://nf-co.re) framework and community modules under the MIT license.

@@ -1,6 +1,6 @@
 ##gff-version 3
 ##sequence-region test_genome 1 5000
-##sequence-region test_chr2 1 6000
+##sequence-region test_chr2 1 8500
 test_genome	TriTrypDB_Synthetic	gene	11	500	.	+	.	ID=gene1;description=synthetic_gene1;ebi_biotype=protein_coding
 test_genome	TriTrypDB_Synthetic	mRNA	11	500	.	+	.	ID=gene1:mRNA;Parent=gene1;gene_id=gene1
 test_genome	TriTrypDB_Synthetic	exon	11	500	.	+	.	ID=exon_gene1-E1;Parent=gene1:mRNA;gene_id=gene1
@@ -29,3 +29,19 @@ test_chr2	TriTrypDB_Synthetic	gene	4801	5400	.	+	.	ID=gene5_sl;description=synth
 test_chr2	TriTrypDB_Synthetic	mRNA	4801	5400	.	+	.	ID=gene5_sl:mRNA;Parent=gene5_sl;gene_id=gene5_sl
 test_chr2	TriTrypDB_Synthetic	exon	4801	5400	.	+	.	ID=exon_gene5_sl-E1;Parent=gene5_sl:mRNA;gene_id=gene5_sl
 test_chr2	TriTrypDB_Synthetic	CDS	4801	5400	.	+	0	ID=gene5_sl-CDS1;Parent=gene5_sl:mRNA;gene_id=gene5_sl
+test_chr2	TriTrypDB_Synthetic	gene	6101	6600	.	+	.	ID=ovlA;description=synthetic_ovlA;ebi_biotype=protein_coding
+test_chr2	TriTrypDB_Synthetic	mRNA	6101	6600	.	+	.	ID=ovlA:mRNA;Parent=ovlA;gene_id=ovlA
+test_chr2	TriTrypDB_Synthetic	exon	6101	6600	.	+	.	ID=exon_ovlA-E1;Parent=ovlA:mRNA;gene_id=ovlA
+test_chr2	TriTrypDB_Synthetic	CDS	6101	6600	.	+	0	ID=ovlA-CDS1;Parent=ovlA:mRNA;gene_id=ovlA
+test_chr2	TriTrypDB_Synthetic	gene	6301	6800	.	+	.	ID=ovlB;description=synthetic_ovlB;ebi_biotype=protein_coding
+test_chr2	TriTrypDB_Synthetic	mRNA	6301	6800	.	+	.	ID=ovlB:mRNA;Parent=ovlB;gene_id=ovlB
+test_chr2	TriTrypDB_Synthetic	exon	6301	6800	.	+	.	ID=exon_ovlB-E1;Parent=ovlB:mRNA;gene_id=ovlB
+test_chr2	TriTrypDB_Synthetic	CDS	6301	6800	.	+	0	ID=ovlB-CDS1;Parent=ovlB:mRNA;gene_id=ovlB
+test_chr2	TriTrypDB_Synthetic	gene	7001	7500	.	+	.	ID=ontMidA;description=synthetic_ontMidA;ebi_biotype=protein_coding
+test_chr2	TriTrypDB_Synthetic	mRNA	7001	7500	.	+	.	ID=ontMidA:mRNA;Parent=ontMidA;gene_id=ontMidA
+test_chr2	TriTrypDB_Synthetic	exon	7001	7500	.	+	.	ID=exon_ontMidA-E1;Parent=ontMidA:mRNA;gene_id=ontMidA
+test_chr2	TriTrypDB_Synthetic	CDS	7001	7500	.	+	0	ID=ontMidA-CDS1;Parent=ontMidA:mRNA;gene_id=ontMidA
+test_chr2	TriTrypDB_Synthetic	gene	7701	8200	.	+	.	ID=ontMidB;description=synthetic_ontMidB;ebi_biotype=protein_coding
+test_chr2	TriTrypDB_Synthetic	mRNA	7701	8200	.	+	.	ID=ontMidB:mRNA;Parent=ontMidB;gene_id=ontMidB
+test_chr2	TriTrypDB_Synthetic	exon	7701	8200	.	+	.	ID=exon_ontMidB-E1;Parent=ontMidB:mRNA;gene_id=ontMidB
+test_chr2	TriTrypDB_Synthetic	CDS	7701	8200	.	+	0	ID=ontMidB-CDS1;Parent=ontMidB:mRNA;gene_id=ontMidB

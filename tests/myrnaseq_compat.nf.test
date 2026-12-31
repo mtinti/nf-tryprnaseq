@@ -1,0 +1,105 @@
+nextflow_pipeline {
+
+    name "Test myrnaseq_compat profile end-to-end in CI"
+    script "../main.nf"
+    config "../conf/myrnaseq_compat.config"
+    tag "pipeline"
+    tag "ci"
+
+    def parseMatrix = { File tsv ->
+        def lines = tsv.readLines().findAll { it.trim() }
+        def header = lines[0].split('\t')
+        def samples = header[6..-1]
+        def result = [:].withDefault { [:] }
+        lines.drop(1).each { line ->
+            def cols = line.split('\t')
+            def gid = cols[0]
+            samples.eachWithIndex { s, idx ->
+                result[s][gid] = cols[6 + idx].toDouble()
+            }
+        }
+        return result
+    }
+
+    def readBigWigSummary = { File bw ->
+        def raf = new java.io.RandomAccessFile(bw, 'r')
+        try {
+            def hdr = new byte[64]
+            raf.readFully(hdr)
+            def bb = java.nio.ByteBuffer.wrap(hdr).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+            assert bb.getInt(0) == (int) 0x888FFC26
+            long totalSummaryOffset = bb.getLong(44)
+            raf.seek(totalSummaryOffset)
+            def sumBytes = new byte[40]
+            raf.readFully(sumBytes)
+            def sb = java.nio.ByteBuffer.wrap(sumBytes).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+            return [ basesCovered: sb.getLong(0), sumData: sb.getDouble(24) ]
+        } finally {
+            raf.close()
+        }
+    }
+
+    test("myrnaseq_compat profile runs FASTP_COMPAT, end-to-end Bowtie2, ONT splice/MAPQ60, ignoreDuplicates BigWig, and 6-check CRAM") {
+
+        when {
+            params {
+                outdir        = "$outputDir"
+                input         = "${projectDir}/tests/testdata/samplesheet_test.csv"
+                fasta         = "${projectDir}/tests/testdata/genome/genome.fa"
+                gtf           = "${projectDir}/tests/testdata/genome/annotation.gtf"
+                gff           = null
+                // Explicitly assert compat thresholds override test.config's min_mapping_quality = 2
+                min_mapping_quality          = 10
+                min_mapping_quality_nanopore = 60
+                skip_multiqc                 = true
+            }
+        }
+
+        then {
+            assert workflow.success
+            def allC = parseMatrix(file("$outputDir/counts/all_counts_matrix.tsv"))
+            def uniC = parseMatrix(file("$outputDir/counts/unique_counts_matrix.tsv"))
+            def tasks = workflow.trace.tasks().collect { it.name }
+
+            assertAll(
+                // Compat uses FASTP_COMPAT (no --detect_adapter_for_pe) instead of FASTP
+                { assert tasks.any { it.contains('FASTP_COMPAT') } },
+                { assert !tasks.any { it.endsWith(':FASTP') || it.contains(':FASTP (') } },
+
+                // End-to-end Bowtie2 (--very-sensitive --no-discordant --reorder) rejects 25nt SL prefix on gene5_sl,
+                // retains exact counts on gene1/gene2/ovlA/ovlB, and filters paralogs at MAPQ >= 10
+                { assert allC['PE_REV']['gene1'] == 10 },
+                { assert allC['PE_REV']['gene2'] == 8 },
+                { assert allC['PE_REV']['ovlA'] == 4 },
+                { assert allC['PE_REV']['ovlB'] == 4 },
+                { assert allC['PE_REV']['gene5_sl'] == 0 },
+                { assert uniC['PE_REV']['vsgA'] == 0 },
+                { assert uniC['PE_REV']['vsgB'] == 0 },
+
+                // ONT uses MAPQ 60 (filtering ontMidA [MAPQ 26-28] out of unique while keeping in all)
+                { assert allC['ONT_LONG']['ontMidA'] >= 6 },
+                { assert uniC['ONT_LONG']['ontMidA'] == 0 },
+
+                // Unique BigWig differs from all BigWig (MAPQ filter active on BAMCOVERAGE_UNIQUE)
+                {
+                    def peAllBw  = file("$outputDir/coverage/all/PE_REV_all.bigWig")
+                    def peUniqBw = file("$outputDir/coverage/unique/PE_REV_unique.bigWig")
+                    def peAll    = readBigWigSummary(peAllBw)
+                    def peUniq   = readBigWigSummary(peUniqBw)
+                    assert peUniq.sumData > 0 && Math.abs(peAll.sumData - peUniq.sumData) > 1.0
+                    assert path(peAllBw.toString()).md5 != path(peUniqBw.toString()).md5
+                },
+
+                // Verified CRAM enabled by default in myrnaseq_compat
+                {
+                    ['PE_REV', 'PE_MERGED', 'SE_FWD', 'ONT_LONG'].each { s ->
+                        def chk = file("$outputDir/cram/${s}.cram_check.tsv").text
+                        ['file_end', 'index', 'read_count', 'read_content', 'reference', 'alignments'].each { c ->
+                            assert chk.contains("${c}\tpass\t")
+                        }
+                    }
+                }
+            )
+        }
+    }
+}

@@ -1,6 +1,6 @@
 sample,fastq_1,fastq_2,read_type,strandedness,md5_1,md5_2
-PE_REV,tests/testdata/reads/pe_rev_R1.fastq.gz,tests/testdata/reads/pe_rev_R2.fastq.gz,paired,reverse,afcd1a4cdf3a1f3082bd7c1502d1f2cf,0d5b093b8cf57e6e2cc2de5388256424
-PE_MERGED,tests/testdata/reads/pe_lane1_R1.fastq.gz,tests/testdata/reads/pe_lane1_R2.fastq.gz,paired,reverse,94f001270eb9c572a5d15f9aaa5df1b3,fed59d61a43cf0c2e12b0947d96576a2
-PE_MERGED,tests/testdata/reads/pe_lane2_R1.fastq.gz,tests/testdata/reads/pe_lane2_R2.fastq.gz,paired,reverse,6cbd2108ed4c18502a265f6c73d140e9,ec3879f1ffe0a80a6220b465a849dec3
-SE_FWD,tests/testdata/reads/se_fwd.fastq.gz,,single,forward,c7a1d384343eb02df137714ebf49311b,
-ONT_LONG,tests/testdata/reads/ont_long.fastq.gz,,nanopore,forward,646741da286eee61584ca31e9b53e7e6,
+PE_REV,tests/testdata/reads/pe_rev_R1.fastq.gz,tests/testdata/reads/pe_rev_R2.fastq.gz,paired,reverse,a5678c95460592fae738ddcfe544147e,f3698591f4ca243a1064473d87282ea0
+PE_MERGED,tests/testdata/reads/pe_lane1_R1.fastq.gz,tests/testdata/reads/pe_lane1_R2.fastq.gz,paired,reverse,49d8ff33bf11f9579776f325ac92143b,eedf54b4a8cfd7170cbad61bfc6f8116
+PE_MERGED,tests/testdata/reads/pe_lane2_R1.fastq.gz,tests/testdata/reads/pe_lane2_R2.fastq.gz,paired,reverse,f982e7a4d062d828de1143e4511c1aaf,f9fde0f1974c6d73f0692fe2e5192d71
+SE_FWD,tests/testdata/reads/se_fwd.fastq.gz,,single,forward,532a39236e398867e2bcf47bde1d9bb7,
+ONT_LONG,tests/testdata/reads/ont_long.fastq.gz,,nanopore,forward,3ca340409e2d008b5ac6f6cc6a29f6f9,

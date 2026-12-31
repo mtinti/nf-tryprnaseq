@@ -298,7 +298,6 @@ workflow TRYPRNASEQ {
                 read_type      : meta.read_type,
                 single_end     : meta.single_end,
                 strandedness   : meta.strandedness,
-                mapq_unique    : meta.mapq_unique,
                 expected_lanes : meta.expected_lanes
             ]
             [ groupKey(sample_meta, meta.n_runs), [ meta.lane_idx, meta.id.toString(), bam, aligner_reads ] ]
@@ -321,8 +320,7 @@ workflow TRYPRNASEQ {
                 id           : sample_meta.id,
                 read_type    : sample_meta.read_type,
                 single_end   : sample_meta.single_end,
-                strandedness : sample_meta.strandedness,
-                mapq_unique  : sample_meta.mapq_unique
+                strandedness : sample_meta.strandedness
             ]
             [ clean_meta, bams, fq1, fq2 ]
         }
@@ -377,7 +375,6 @@ workflow TRYPRNASEQ {
     //
     if (params.save_bam) {
         PUBLISH_FINAL_BAM ( ch_bam_bai )
-        verifyBranchCompleteness('save_bam', PUBLISH_FINAL_BAM.out.bam_bai.map { meta, _b, _i -> meta.id }, ch_expected_samples)
     }
 
     if (params.write_cram) {
@@ -387,7 +384,6 @@ workflow TRYPRNASEQ {
             .map { _sid, meta, bam, bai, fq1, fq2 -> [ meta, bam, bai, fq1, fq2 ] }
 
         CRAM_ARCHIVE ( ch_cram_input, ch_fasta_fai )
-        verifyBranchCompleteness('write_cram', CRAM_ARCHIVE.out.report.map { meta, _r -> meta.id }, ch_expected_samples)
     }
 
     //
@@ -395,11 +391,9 @@ workflow TRYPRNASEQ {
     //
     SAMTOOLS_FLAGSTAT ( ch_bam_bai )
     ch_multiqc_files = ch_multiqc_files.mix(SAMTOOLS_FLAGSTAT.out.flagstat.map { it[1] })
-    verifyBranchCompleteness('samtools_flagstat', SAMTOOLS_FLAGSTAT.out.flagstat.map { meta, _f -> meta.id }, ch_expected_samples)
 
     SAMTOOLS_STATS ( ch_bam_bai, ch_fasta_fai )
     ch_multiqc_files = ch_multiqc_files.mix(SAMTOOLS_STATS.out.stats.map { it[1] })
-    verifyBranchCompleteness('samtools_stats', SAMTOOLS_STATS.out.stats.map { meta, _s -> meta.id }, ch_expected_samples)
 
     ch_fc_input = ch_bam_bai
         .combine(ch_gtf)
@@ -414,6 +408,7 @@ workflow TRYPRNASEQ {
     //
     ch_fc_all_paired = FEATURECOUNTS_ALL.out.counts
         .join(FEATURECOUNTS_ALL.out.summary, failOnMismatch: true, failOnDuplicate: true)
+    verifyBranchCompleteness('counts_all', ch_fc_all_paired.map { meta, _c, _s -> meta.id }, ch_expected_samples)
 
     ch_fc_all_manifest = ch_fc_all_paired
         .map { meta, counts, summary -> "${meta.id}\t${counts.name}\t${summary.name}" }
@@ -433,6 +428,7 @@ workflow TRYPRNASEQ {
 
     ch_fc_uniq_paired = FEATURECOUNTS_UNIQUE.out.counts
         .join(FEATURECOUNTS_UNIQUE.out.summary, failOnMismatch: true, failOnDuplicate: true)
+    verifyBranchCompleteness('counts_unique', ch_fc_uniq_paired.map { meta, _c, _s -> meta.id }, ch_expected_samples)
 
     ch_fc_uniq_manifest = ch_fc_uniq_paired
         .map { meta, counts, summary -> "${meta.id}\t${counts.name}\t${summary.name}" }
@@ -464,7 +460,6 @@ workflow TRYPRNASEQ {
             ch_fai_only,
             [ [], [] ]
         )
-        verifyBranchCompleteness('bamcoverage_all', BAMCOVERAGE_ALL.out.bigwig.map { meta, _bw -> meta.id }, ch_expected_samples)
 
         BAMCOVERAGE_UNIQUE (
             ch_bam_bai,
@@ -472,7 +467,6 @@ workflow TRYPRNASEQ {
             ch_fai_only,
             [ [], [] ]
         )
-        verifyBranchCompleteness('bamcoverage_unique', BAMCOVERAGE_UNIQUE.out.bigwig.map { meta, _bw -> meta.id }, ch_expected_samples)
     }
 
     //

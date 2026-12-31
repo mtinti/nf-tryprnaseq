@@ -61,6 +61,9 @@ workflow PIPELINE_INITIALISATION {
     if (params.bowtie2_index) {
         validateBowtie2IndexDir(params.bowtie2_index)
     }
+    if (params.outdir && file("${params.outdir}/counts").exists()) {
+        log.warn("Output directory '${params.outdir}/counts' already exists. Use a fresh --outdir per distinct cohort (keeping -work-dir for -resume) so stale per-sample files from earlier runs are not left alongside new outputs.")
+    }
 
     //
     // Parse and strictly validate the entire samplesheet before launching any process
@@ -105,6 +108,13 @@ workflow PIPELINE_COMPLETION {
 
 def isRemoteUrl(String p) {
     return (p ==~ /^(https?|ftp):\/\/.*/)
+}
+
+def normalizeRemoteUrl(String u, boolean prefer_https_for_ena) {
+    if (prefer_https_for_ena && u.startsWith('ftp://ftp.sra.ebi.ac.uk/')) {
+        return 'https://' + u.substring('ftp://'.length())
+    }
+    return u
 }
 
 def resolveReadPath(String p) {
@@ -164,6 +174,12 @@ def parseAndValidateSamplesheet(List raw_rows) {
         def fq1_str      = fastq_1_raw.toString().trim()
         def fq2_str      = (fastq_2_raw instanceof String && fastq_2_raw.trim()) ? fastq_2_raw.trim() : null
         def is_sra       = (fq1_str ==~ /^(SRR|ERR|DRR)[0-9]+$/)
+        if (!is_sra && isRemoteUrl(fq1_str)) {
+            fq1_str = normalizeRemoteUrl(fq1_str, params.prefer_https_for_ena as boolean)
+        }
+        if (fq2_str && isRemoteUrl(fq2_str)) {
+            fq2_str = normalizeRemoteUrl(fq2_str, params.prefer_https_for_ena as boolean)
+        }
         def read_type    = meta.read_type.toString()
         def single_end   = (read_type != 'paired')
         def strandedness = meta.strandedness ?: 'unstranded'
@@ -233,10 +249,6 @@ def parseAndValidateSamplesheet(List raw_rows) {
         if (md5_1) md5_keys << md5_1
         if (md5_2) md5_keys << md5_2
 
-        def mapq_unique = (read_type == 'nanopore' && params.min_mapping_quality_nanopore != null)
-            ? params.min_mapping_quality_nanopore
-            : params.min_mapping_quality
-
         grouped[sample_id] << [
             meta: [
                 id           : sample_id,
@@ -248,8 +260,7 @@ def parseAndValidateSamplesheet(List raw_rows) {
                 is_remote    : is_remote,
                 md5_1        : md5_1,
                 md5_2        : md5_2,
-                library      : library,
-                mapq_unique  : mapq_unique
+                library      : library
             ],
             payload    : payload,
             input_keys : input_keys,
@@ -309,14 +320,12 @@ def parseAndValidateSamplesheet(List raw_rows) {
             if (!assigned_lane_ids.add(lane_id)) {
                 error("Samplesheet error: duplicate lane ID '${lane_id}'.")
             }
-            String rg_lb = (e.meta.library ?: (params.rg_library_mode == 'row' ? "${lane_id}_lib" : "${sample_id}_lib")).toString()
             def lane_meta = e.meta + [
                 id             : lane_id,
                 sample_id      : sample_id,
                 n_runs         : n_runs,
                 lane_idx       : idx + 1,
-                expected_lanes : expected_lanes,
-                rg_lb          : rg_lb
+                expected_lanes : expected_lanes
             ]
             output << [ lane_meta, e.payload ]
         }
