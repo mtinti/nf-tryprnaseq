@@ -246,13 +246,13 @@ workflow TRYPRNASEQ {
     ch_multiqc_files = ch_multiqc_files.mix(BOWTIE2_ALIGN.out.log.map { it[1] })
 
     ch_nanopore_reads = ch_reads_by_tech.nanopore
-        .map { meta, reads -> [ meta, reads instanceof List ? reads[0] : reads ] }
+        .map { meta, reads -> [ meta, (reads instanceof List) ? reads[0] : reads ] }
 
     // Keep NANOPLOT invocation unconditional (empty channel when skipped) so toggling
     // --skip_nanoplot never shifts Nextflow's internal eval numbering on MINIMAP2_ALIGN.
     NANOPLOT ( params.skip_nanoplot ? Channel.empty() : ch_nanopore_reads )
     ch_multiqc_files = ch_multiqc_files.mix(
-        NANOPLOT.out.txt.flatMap { _meta, files -> files instanceof List ? files : [ files ] }
+        NANOPLOT.out.txt.flatMap { _meta, txt_files -> (txt_files instanceof List) ? txt_files : [ txt_files ] }
     )
 
     MINIMAP2_ALIGN (

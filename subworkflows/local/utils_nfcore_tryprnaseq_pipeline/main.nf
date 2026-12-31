@@ -331,7 +331,7 @@ def parseAndValidateSamplesheet(List raw_rows) {
     return output
 }
 
-def toolCitationText(boolean include_nanoplot = true) {
+def toolCitationText(boolean include_nanoplot) {
     def citation_text = [
         "Tools used in the workflow included:",
         "fastp (Chen et al. 2018),",
@@ -348,7 +348,7 @@ def toolCitationText(boolean include_nanoplot = true) {
     return citation_text
 }
 
-def toolBibliographyText(boolean include_nanoplot = true) {
+def toolBibliographyText(boolean include_nanoplot) {
     def reference_text = [
         include_nanoplot ? "<li>De Coster, W., & Rademakers, R. (2023). NanoPack2: population-scale evaluation of long-read sequencing data. Bioinformatics, 39(5), btad311.</li>" : "",
         "<li>Ewels, P., Magnusson, M., Lundin, S., & Käller, M. (2016). MultiQC: summarize analysis results for multiple tools and samples in a single report. Bioinformatics, 32(19), 3047–3048.</li>"
@@ -357,7 +357,7 @@ def toolBibliographyText(boolean include_nanoplot = true) {
     return reference_text
 }
 
-def methodsDescriptionText(mqc_methods_yaml, boolean include_nanoplot = true) {
+def methodsDescriptionText(mqc_methods_yaml, boolean include_nanoplot) {
     def meta = [:]
     meta.workflow = workflow.toMap()
     meta["manifest_map"] = workflow.manifest.toMap()
