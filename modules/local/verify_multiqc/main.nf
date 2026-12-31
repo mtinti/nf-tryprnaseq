@@ -9,20 +9,31 @@ process VERIFY_MULTIQC {
 
     input:
     path multiqc_data
+    val  expected_manifest_rows
+    val  has_custom_config
 
     output:
-    path "multiqc_sources_verified.txt", emit: report
+    path "expected_multiqc_sources.tsv" , emit: manifest
+    path "multiqc_sources_verified.txt" , emit: report
 
     when:
     task.ext.when == null || task.ext.when
 
     script:
+    def custom_flag = has_custom_config ? '--custom-config' : ''
     """
-    check_multiqc_sources.py "${multiqc_data}" > multiqc_sources_verified.txt
+    cat > expected_multiqc_sources.tsv <<'ROWS'
+${expected_manifest_rows.trim()}
+ROWS
+    check_multiqc_sources.py "${multiqc_data}" \\
+        --expected-manifest expected_multiqc_sources.tsv \\
+        ${custom_flag} \\
+        > multiqc_sources_verified.txt
     """
 
     stub:
     """
+    printf 'module\\tsection\\tlabel\\tsource\\trequired\\n' > expected_multiqc_sources.tsv
     echo "OK: stub" > multiqc_sources_verified.txt
     """
 }

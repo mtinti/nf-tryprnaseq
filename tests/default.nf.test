@@ -999,6 +999,168 @@ nextflow_pipeline {
         }
     }
 
+    test("Paired-end sample trimmed to 0 reads (10 bp reads) finishes cleanly with ZERO_COUNTS and all-zero bigWigs") {
+
+        setup {
+            def tmpDir = file("$outputDir/pe_short")
+            tmpDir.mkdirs()
+            def mkShort = [
+                "python3", "-c",
+                "import gzip; " +
+                "r = ''.join(f'@short_{i}\\nACGTACGTAC\\n+\\nIIIIIIIIII\\n' for i in range(1, 5)); " +
+                "gzip.open('${tmpDir}/short_R1.fastq.gz', 'wt').write(r); " +
+                "gzip.open('${tmpDir}/short_R2.fastq.gz', 'wt').write(r)"
+            ].execute()
+            assert mkShort.waitFor() == 0
+            def csv = file("$tmpDir/pe_mixed.csv")
+            csv.text = [
+                "sample,fastq_1,fastq_2,read_type,strandedness,md5_1,md5_2",
+                "PE_REV,${projectDir}/tests/testdata/reads/pe_rev_R1.fastq.gz,${projectDir}/tests/testdata/reads/pe_rev_R2.fastq.gz,paired,reverse,,",
+                "PE_10BP,${tmpDir}/short_R1.fastq.gz,${tmpDir}/short_R2.fastq.gz,paired,reverse,,"
+            ].join("\n") + "\n"
+        }
+
+        when {
+            params {
+                outdir        = "$outputDir"
+                input         = "$outputDir/pe_short/pe_mixed.csv"
+                fasta         = "${projectDir}/tests/testdata/genome/genome.fa"
+                gtf           = "${projectDir}/tests/testdata/genome/annotation.gtf"
+                gff           = null
+                skip_coverage = false
+            }
+        }
+
+        then {
+            assert workflow.success
+            def allC  = parseMatrix(file("$outputDir/counts/all_counts_matrix.tsv"))
+            def allQc = parseQcStatus(file("$outputDir/counts/all_assignment_qc_mqc.tsv"))
+            def sAll  = readBigWigSummary(file("$outputDir/coverage/all/PE_10BP_all.bigWig"))
+            def sUniq = readBigWigSummary(file("$outputDir/coverage/unique/PE_10BP_unique.bigWig"))
+            assertAll(
+                { assert parseMatrixHeaderSamples(file("$outputDir/counts/all_counts_matrix.tsv")) == ['PE_10BP', 'PE_REV'] },
+                { assert allC['PE_REV']['gene1'] == 10 },
+                { assert allC['PE_10BP']['gene1'] == 0 },
+                { assert allQc['PE_REV'].status == 'PASS' },
+                { assert allQc['PE_10BP'].status == 'ZERO_COUNTS' },
+                { assert sAll.basesCovered == 13500 && sAll.sumData == 0.0 },
+                { assert sUniq.basesCovered == 13500 && sUniq.sumData == 0.0 },
+                {
+                    def proc = [
+                        'python3', "${projectDir}/bin/verify_run_completeness.py",
+                        '--verify-outdir', "$outputDir",
+                        '--expected-samples', 'PE_10BP,PE_REV',
+                        '--expect-bam', '--expect-coverage',
+                        '--require-file', 'multiqc/multiqc_report.html'
+                    ].execute()
+                    assert proc.waitFor() == 0 : proc.err.text
+                }
+            )
+        }
+    }
+
+    test("Custom --multiqc_config with user sample cleanup passes VERIFY_MULTIQC without aborting") {
+
+        setup {
+            def tmpDir = file("$outputDir/custom_mqc")
+            tmpDir.mkdirs()
+            def csv = file("$tmpDir/se.csv")
+            csv.text = [
+                "sample,fastq_1,fastq_2,read_type,strandedness,md5_1,md5_2",
+                "SE_FWD,${projectDir}/tests/testdata/reads/se_fwd.fastq.gz,,single,forward,,"
+            ].join("\n") + "\n"
+            file("$tmpDir/user_mqc.yml").text = "extra_fn_clean_exts:\n  - '_FWD'\n"
+        }
+
+        when {
+            params {
+                outdir         = "$outputDir"
+                input          = "$outputDir/custom_mqc/se.csv"
+                fasta          = "${projectDir}/tests/testdata/genome/genome.fa"
+                gtf            = "${projectDir}/tests/testdata/genome/annotation.gtf"
+                gff            = null
+                multiqc_config = "$outputDir/custom_mqc/user_mqc.yml"
+                skip_coverage  = true
+            }
+        }
+
+        then {
+            assert workflow.success
+            assert file("$outputDir/multiqc/multiqc_report.html").exists()
+            def proc = [
+                'python3', "${projectDir}/bin/verify_run_completeness.py",
+                '--verify-outdir', "$outputDir",
+                '--expected-samples', 'SE_FWD',
+                '--expect-bam',
+                '--require-file', 'multiqc/multiqc_report.html',
+                '--custom-multiqc-config'
+            ].execute()
+            assert proc.waitFor() == 0 : proc.err.text
+        }
+    }
+
+    test("Empty 0-read FASTQ with --write_cram true fails cleanly in CRAM_ARCHIVE (strict archival policy)") {
+
+        setup {
+            def tmpDir = file("$outputDir/empty_cram")
+            tmpDir.mkdirs()
+            def mkEmpty = [ "python3", "-c", "import gzip; gzip.open('${tmpDir}/empty.fastq.gz', 'wt').write('')" ].execute()
+            assert mkEmpty.waitFor() == 0
+            def csv = file("$tmpDir/empty.csv")
+            csv.text = [
+                "sample,fastq_1,fastq_2,read_type,strandedness,md5_1,md5_2",
+                "ONT_EMPTY,${tmpDir}/empty.fastq.gz,,nanopore,forward,,"
+            ].join("\n") + "\n"
+        }
+
+        when {
+            params {
+                outdir        = "$outputDir"
+                input         = "$outputDir/empty_cram/empty.csv"
+                fasta         = "${projectDir}/tests/testdata/genome/genome.fa"
+                gtf           = "${projectDir}/tests/testdata/genome/annotation.gtf"
+                gff           = null
+                write_cram    = true
+                skip_coverage = true
+                skip_multiqc  = true
+            }
+        }
+
+        then {
+            assert workflow.failed
+            assert workflow.trace.failed().any { it.name.contains('CRAM_ARCHIVE') }
+        }
+    }
+
+    test("Negative check: sample ID ending in reserved tool extension (.idxstats / .bam) is rejected before tasks start") {
+
+        setup {
+            def tmpDir = file("$outputDir/bad_ext")
+            tmpDir.mkdirs()
+            def csv = file("$tmpDir/bad_ext.csv")
+            csv.text = [
+                "sample,fastq_1,fastq_2,read_type,strandedness,md5_1,md5_2",
+                "case.idxstats,${projectDir}/tests/testdata/reads/ont_long.fastq.gz,,nanopore,forward,,"
+            ].join("\n") + "\n"
+        }
+
+        when {
+            params {
+                outdir = "$outputDir"
+                input  = "$outputDir/bad_ext/bad_ext.csv"
+                fasta  = "${projectDir}/tests/testdata/genome/genome.fa"
+                gtf    = "${projectDir}/tests/testdata/genome/annotation.gtf"
+                gff    = null
+            }
+        }
+
+        then {
+            assert workflow.failed
+            assert workflow.stdout.join("\n").contains("reserved file extension")
+            assert workflow.trace.tasks().isEmpty()
+        }
+    }
+
     test("Negative check: invalid --feature_type fails fast in VALIDATE_GTF before trimming or alignment") {
 
         when {

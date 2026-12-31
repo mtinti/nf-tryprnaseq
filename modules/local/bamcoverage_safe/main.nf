@@ -1,8 +1,7 @@
 // Safe wrapper around deepTools bamCoverage using the pinned nf-core container.
-// When a sample has 0 usable alignments after track filters (e.g. empty FASTQ,
-// unmapped reads, or multi-map-only reads under --minMappingQuality / --ignoreDuplicates),
-// bamCoverage raises ZeroDivisionError under normalization. In that case we emit a
-// valid all-zero UCSC BigWig matching the BAM @SQ header so the cohort completes cleanly.
+// Checks usable mapped reads via samtools under `set -e` (so damaged BAMs always
+// fail immediately) and writes a valid all-zero UCSC BigWig via pyBigWig ONLY when
+// 0 usable reads exist or bamCoverage raises an explicit Python ZeroDivisionError.
 process BAMCOVERAGE_SAFE {
     tag "$meta.id"
     label 'process_low'
@@ -35,7 +34,6 @@ process BAMCOVERAGE_SAFE {
     def tokens        = args.tokenize()
     def mapq_idx      = tokens.indexOf('--minMappingQuality')
     def min_mapq      = (mapq_idx >= 0 && mapq_idx + 1 < tokens.size()) ? tokens[mapq_idx + 1] : '0'
-    def exclude_flag  = tokens.contains('--ignoreDuplicates') ? 1028 : 4
 
     def is_cram       = input.Extension == "cram"
     def input_out     = is_cram ? "${input.BaseName}.bam" : "${input}"
@@ -81,8 +79,11 @@ bw.close()
 PY
     }
 
-    if [ "${extension}" = "bigWig" ] && [ "\$(samtools view -c -F ${exclude_flag} -q ${min_mapq} "${input_out}")" -eq 0 ]; then
-        echo "INFO: 0 usable alignments after filtering (-F ${exclude_flag} -q ${min_mapq}); writing all-zero BigWig." >&2
+    # Explicit samtools precheck under set -e: corrupt/truncated BAMs fail here immediately.
+    usable_reads=\$(samtools view -c -F 4 -q ${min_mapq} "${input_out}")
+
+    if [ "${extension}" = "bigWig" ] && [ "\$usable_reads" -eq 0 ]; then
+        echo "INFO: 0 mapped alignments with MAPQ >= ${min_mapq}; writing all-zero BigWig." >&2
         write_zero_bigwig
     else
         set +e
@@ -97,8 +98,8 @@ PY
         set -e
         cat bamcoverage.err >&2
         if [ "\$rc" -ne 0 ]; then
-            if [ "${extension}" = "bigWig" ] && [ ! -s "${prefix}.${extension}" ] && grep -qiE 'ZeroDivisionError|division by zero|No reads|empty' bamcoverage.err; then
-                echo "INFO: bamCoverage found 0 usable reads after all filters; writing all-zero BigWig." >&2
+            if [ "${extension}" = "bigWig" ] && [ ! -s "${prefix}.${extension}" ] && grep -q '^ZeroDivisionError' bamcoverage.err; then
+                echo "INFO: bamCoverage raised ZeroDivisionError (0 usable reads after filters); writing all-zero BigWig." >&2
                 write_zero_bigwig
             else
                 exit "\$rc"

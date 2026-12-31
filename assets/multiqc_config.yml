@@ -13,10 +13,7 @@ disable_version_detection: true
 
 # Derive sample/lane labels directly from tool output filenames (not internal
 # FASTQ paths or BAM column headers) so every module maps 1:1 to literal IDs.
-use_filename_as_sample_name:
-  - fastp
-  - featurecounts
-  - picard
+use_filename_as_sample_name: true
 
 # Explicitly define ONLY the end-anchored suffixes emitted by this pipeline
 # (replacing MultiQC's broad defaults so literal sample IDs containing _all,

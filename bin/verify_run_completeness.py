@@ -70,6 +70,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         default=[],
         help="Additional relative path under --verify-outdir that must exist and be non-empty (repeatable)",
     )
+    p.add_argument(
+        "--custom-multiqc-config",
+        action="store_true",
+        help="Relax literal MultiQC sample-label suffix check when run used a custom --multiqc_config",
+    )
     return p.parse_args(argv)
 
 
@@ -372,7 +377,12 @@ def run_verify_outdir_mode(args: argparse.Namespace) -> int:
             errors.append(f"Required post-run file missing or empty: {extra_rel}")
         elif extra_rel == "multiqc/multiqc_report.html":
             mqc_sources = outdir / "multiqc" / "multiqc_data" / "multiqc_sources.txt"
-            _n, mqc_errors = check_sources_file(mqc_sources)
+            exp_mqc = outdir / "pipeline_info" / "expected_multiqc_sources.tsv"
+            _n, mqc_errors = check_sources_file(
+                mqc_sources,
+                expected_manifest=exp_mqc,
+                custom_config=args.custom_multiqc_config,
+            )
             errors.extend(mqc_errors)
 
     if errors:

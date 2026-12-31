@@ -100,6 +100,12 @@ nextflow_process {
                 "Samtools\tidxstats\tS1\t/work/S1.idxstats",
                 "Samtools\tidxstats\tS2\t/work/S2.idxstats"
             ].join("\n") + "\n"
+            def expMqc = new File(pubRoot, 'pipeline_info/expected_multiqc_sources.tsv')
+            expMqc.text = [
+                "module\tsection\tlabel\tsource\trequired",
+                "Samtools\tidxstats\tS1\tS1.idxstats\t1",
+                "Samtools\tidxstats\tS2\tS2.idxstats\t1"
+            ].join("\n") + "\n"
 
             def okProc = [
                 'python3', "${projectDir}/bin/verify_run_completeness.py",
@@ -145,7 +151,7 @@ nextflow_process {
             assert noMd5Proc.waitFor() != 0
             assert noMd5Proc.err.text.contains('Incomplete CRAM inventory')
 
-            // 4) Colliding MultiQC source attribution must fail
+            // 4a) Colliding MultiQC source attribution must fail
             def origSrcTxt = mqcSrc.text
             mqcSrc.text = [
                 "Module\tSection\tSample Name\tSource",
@@ -161,6 +167,33 @@ nextflow_process {
             ].execute()
             assert badMqcProc.waitFor() != 0
             assert badMqcProc.err.text.contains('MultiQC')
+
+            // 4b) Missing/dropped sample row in multiqc_sources.txt must fail against expected_multiqc_sources.tsv
+            mqcSrc.text = [
+                "Module\tSection\tSample Name\tSource",
+                "Samtools\tidxstats\tS1\t/work/S1.idxstats"
+            ].join("\n") + "\n"
+            def dropMqcProc = [
+                'python3', "${projectDir}/bin/verify_run_completeness.py",
+                '--verify-outdir', pubRoot.toString(),
+                '--expected-samples', 'S1,S2',
+                '--expect-bam', '--expect-cram', '--expect-coverage',
+                '--require-file', 'multiqc/multiqc_report.html'
+            ].execute()
+            assert dropMqcProc.waitFor() != 0
+            assert dropMqcProc.err.text.contains('Missing expected MultiQC source')
+
+            // 4c) Header-only multiqc_sources.txt must fail
+            mqcSrc.text = "Module\tSection\tSample Name\tSource\n"
+            def emptyMqcProc = [
+                'python3', "${projectDir}/bin/verify_run_completeness.py",
+                '--verify-outdir', pubRoot.toString(),
+                '--expected-samples', 'S1,S2',
+                '--expect-bam', '--expect-cram', '--expect-coverage',
+                '--require-file', 'multiqc/multiqc_report.html'
+            ].execute()
+            assert emptyMqcProc.waitFor() != 0
+            assert emptyMqcProc.err.text.contains('zero data rows')
             mqcSrc.text = origSrcTxt
 
             // 5) Duplicate inventory row must fail

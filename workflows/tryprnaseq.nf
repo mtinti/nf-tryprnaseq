@@ -27,8 +27,8 @@ include { CRAM_ARCHIVE                                     } from '../modules/lo
 include { SAMTOOLS_FLAGSTAT                                } from '../modules/nf-core/samtools/flagstat/main'
 include { SAMTOOLS_IDXSTATS                                } from '../modules/nf-core/samtools/idxstats/main'
 include { SAMTOOLS_STATS                                   } from '../modules/nf-core/samtools/stats/main'
-include { SUBREAD_FEATURECOUNTS as FEATURECOUNTS_ALL       } from '../modules/nf-core/subread/featurecounts/main'
-include { SUBREAD_FEATURECOUNTS as FEATURECOUNTS_UNIQUE    } from '../modules/nf-core/subread/featurecounts/main'
+include { FEATURECOUNTS_SAFE as FEATURECOUNTS_ALL          } from '../modules/local/featurecounts_safe/main'
+include { FEATURECOUNTS_SAFE as FEATURECOUNTS_UNIQUE       } from '../modules/local/featurecounts_safe/main'
 include { COUNTS_MERGE_TPM as COUNTS_MERGE_TPM_ALL         } from '../modules/local/counts_merge_tpm/main'
 include { COUNTS_MERGE_TPM as COUNTS_MERGE_TPM_UNIQUE      } from '../modules/local/counts_merge_tpm/main'
 include { BAMCOVERAGE_SAFE as BAMCOVERAGE_ALL              } from '../modules/local/bamcoverage_safe/main'
@@ -228,12 +228,14 @@ workflow TRYPRNASEQ {
             false
         )
         ch_trimmed_reads = FASTP.out.reads
+        ch_fastp_json    = FASTP.out.json
         ch_multiqc_files = ch_multiqc_files.mix(FASTP.out.json.map { it[1] })
     } else {
         FASTP_COMPAT (
             ch_illumina_in
         )
         ch_trimmed_reads = FASTP_COMPAT.out.reads
+        ch_fastp_json    = FASTP_COMPAT.out.json
         ch_multiqc_files = ch_multiqc_files.mix(FASTP_COMPAT.out.json.map { it[1] })
     }
 
@@ -592,7 +594,29 @@ workflow TRYPRNASEQ {
             [],
             []
         )
-        VERIFY_MULTIQC ( MULTIQC.out.data )
+
+        // Build deterministic expected MultiQC source manifest from successful inputs
+        // (Picard DuplicationMetrics & Bowtie2 are optional-if-empty on 0-read trimmed libraries)
+        ch_expected_mqc_manifest = Channel.empty()
+            .mix(ch_fastp_json.map { meta, f -> "fastp\tall_sections\t${meta.id}\t${f.name}\t1" })
+            .mix(BOWTIE2_ALIGN.out.log.map { meta, f -> "Bowtie 2 / HiSAT2\tall_sections\t${meta.id}\t${f.name}\t0" })
+            .mix(NANOPLOT.out.txt.flatMap { meta, txt_files ->
+                def list_f = (txt_files instanceof List) ? txt_files : [ txt_files ]
+                list_f.collect { f -> "NanoStat\tall_sections\t${meta.id}\t${f.name}\t1" }
+            })
+            .mix(PICARD_MARKDUPLICATES.out.metrics.map { meta, f -> "Picard\tDuplicationMetrics\t${meta.id}\t${f.name}\t0" })
+            .mix(SAMTOOLS_FLAGSTAT.out.flagstat.map { meta, f -> "Samtools\tflagstat\t${meta.id}\t${f.name}\t1" })
+            .mix(SAMTOOLS_IDXSTATS.out.idxstats.map { meta, f -> "Samtools\tidxstats\t${meta.id}\t${f.name}\t1" })
+            .mix(SAMTOOLS_STATS.out.stats.map { meta, f -> "Samtools\tstats\t${meta.id}\t${f.name}\t1" })
+            .mix(FEATURECOUNTS_ALL.out.summary.map { meta, f -> "featureCounts\tall_sections\t${meta.id}\t${f.name}\t1" })
+            .toSortedList()
+            .map { rows -> (["module\tsection\tlabel\tsource\trequired"] + rows).join('\n') }
+
+        VERIFY_MULTIQC (
+            MULTIQC.out.data,
+            ch_expected_mqc_manifest,
+            params.multiqc_config != null
+        )
         ch_multiqc_report = MULTIQC.out.report.toList()
     }
 

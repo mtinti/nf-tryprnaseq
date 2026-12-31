@@ -162,12 +162,22 @@ def parseAndValidateSamplesheet(List raw_rows) {
     }
     def grouped = [:].withDefault { [] }
 
+    def reserved_exts = [
+        '.bam', '.bai', '.cram', '.crai', '.fastq', '.fq', '.gz',
+        '.idxstats', '.flagstat', '.stats', '.json', '.log', '.tsv',
+        '.txt', '.html', '.bigwig', '.bedgraph', '.lane_merged', '.picard_md'
+    ]
     raw_rows.eachWithIndex { row, row_idx ->
         def meta        = row[0]
         def fastq_1_raw = row[1]
         def fastq_2_raw = row[2]
 
         def sample_id    = meta.id.toString().trim()
+        def sid_lower    = sample_id.toLowerCase()
+        def bad_ext      = reserved_exts.find { sid_lower.endsWith(it) }
+        if (bad_ext) {
+            error("Samplesheet row ${row_idx + 2}: sample ID '${sample_id}' ends with reserved file extension '${bad_ext}', which collides with tool/MultiQC output filenames.")
+        }
         def fq1_str      = fastq_1_raw.toString().trim()
         def fq2_str      = (fastq_2_raw instanceof String && fastq_2_raw.trim()) ? fastq_2_raw.trim() : null
         def is_sra       = (fq1_str ==~ /^(SRR|ERR|DRR)[0-9]+$/)

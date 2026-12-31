@@ -218,8 +218,8 @@ jobs:
             "outdir": "$PWD/smoke_tmp/out",
             "min_mapping_quality": 10,
             "write_cram": true,
-            "skip_coverage": true,
-            "skip_multiqc": true
+            "skip_coverage": false,
+            "skip_multiqc": false
           }
           EOF
             nextflow run . -profile test,docker \
@@ -229,7 +229,8 @@ jobs:
             python3 bin/verify_run_completeness.py \
               --verify-outdir smoke_tmp/out \
               --expected-samples SE_FWD \
-              --expect-bam --expect-cram
+              --expect-bam --expect-cram --expect-coverage \
+              --require-file multiqc/multiqc_report.html
           fi
 
   all-tests-passed:

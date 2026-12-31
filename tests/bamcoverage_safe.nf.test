@@ -1,0 +1,93 @@
+nextflow_process {
+
+    name "Test BAMCOVERAGE_SAFE fails loudly on damaged BAMs and unexpected bamCoverage errors"
+    script "../modules/local/bamcoverage_safe/main.nf"
+    process "BAMCOVERAGE_SAFE"
+    tag "module"
+    tag "ci"
+
+    test("Damaged BAM named empty_vector_1.bam fails instead of writing an all-zero BigWig") {
+
+        when {
+            process {
+                """
+                def d = file("${outputDir}/bad_bam")
+                d.mkdirs()
+                def bam = new File(d.toString(), "empty_vector_1.bam")
+                bam.text = "not a real bam file\\n"
+                def bai = new File(d.toString(), "empty_vector_1.bam.bai")
+                bai.text = "not a real bai file\\n"
+                input[0] = [ [ id: 'empty_vector_1' ], file(bam.toString()), file(bai.toString()) ]
+                input[1] = file("${projectDir}/tests/testdata/genome/genome.fa")
+                input[2] = []
+                input[3] = [ [:], [] ]
+                """
+            }
+        }
+
+        then {
+            assert process.failed
+            assert process.out.bigwig.isEmpty()
+        }
+    }
+
+    test("Unexpected bamCoverage failure mentioning 'Directory not empty' propagates non-zero exit") {
+
+        setup {
+            // Create a minimal valid indexed BAM with 1 mapped alignment so samtools precheck passes,
+            // then inject a fake bamCoverage binary on PATH that exits 42 with 'Directory not empty'.
+            def d = file("$outputDir/dir_not_empty")
+            d.mkdirs()
+            def sam = file("$d/valid.sam")
+            sam.text = [
+                "@HD\tVN:1.6\tSO:coordinate",
+                "@SQ\tSN:test_genome\tLN:5000",
+                "r1\t0\ttest_genome\t100\t60\t50M\t*\t0\t0\t" + ("A" * 50) + "\t" + ("I" * 50)
+            ].join("\n") + "\n"
+            def mkBam = [
+                "docker", "run", "--rm", "--platform=linux/amd64",
+                "-v", "${d}:/d",
+                "community.wave.seqera.io/library/deeptools_samtools:22ef5f45259c4336",
+                "sh", "-c", "samtools view -bS /d/valid.sam > /d/valid.bam && samtools index /d/valid.bam"
+            ].execute()
+            assert mkBam.waitFor() == 0 : mkBam.err.text
+
+            def fakeBin = new File(d.toString(), "fake_bamCoverage")
+            fakeBin.text = [
+                "#!/bin/sh",
+                'if [ "$1" = "--version" ]; then echo "bamCoverage 3.5.6"; exit 0; fi',
+                'echo "OSError: [Errno 39] Directory not empty" >&2',
+                "exit 42"
+            ].join("\n") + "\n"
+            assert fakeBin.setReadable(true, false)
+            assert fakeBin.setExecutable(true, false)
+
+            file("$d/inject.config").text = """
+process {
+    withName: 'BAMCOVERAGE_SAFE' {
+        containerOptions = '-v ${fakeBin.absolutePath}:/opt/wave/.pixi/envs/default/bin/bamCoverage:ro'
+    }
+}
+"""
+        }
+
+        options "-c $outputDir/dir_not_empty/inject.config"
+
+        when {
+            process {
+                """
+                input[0] = [ [ id: 'valid' ], file("${outputDir}/dir_not_empty/valid.bam"), file("${outputDir}/dir_not_empty/valid.bam.bai") ]
+                input[1] = file("${projectDir}/tests/testdata/genome/genome.fa")
+                input[2] = []
+                input[3] = [ [:], [] ]
+                """
+            }
+        }
+
+        then {
+            assert process.failed
+            assert process.out.bigwig.isEmpty()
+            assert process.stdout.join("\n").contains("Directory not empty")
+        }
+    }
+}
