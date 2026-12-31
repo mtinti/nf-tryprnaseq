@@ -331,11 +331,11 @@ def parseAndValidateSamplesheet(List raw_rows) {
     return output
 }
 
-def toolCitationText() {
+def toolCitationText(boolean include_nanoplot = true) {
     def citation_text = [
         "Tools used in the workflow included:",
         "fastp (Chen et al. 2018),",
-        "NanoPlot (De Coster & Rademakers 2023),",
+        include_nanoplot ? "NanoPlot (De Coster & Rademakers 2023)," : "",
         "Bowtie2 (Langmead & Salzberg 2012),",
         "minimap2 (Li 2018),",
         "SAMtools (Danecek et al. 2021),",
@@ -343,21 +343,21 @@ def toolCitationText() {
         "featureCounts (Liao et al. 2014),",
         "deepTools (Ramirez et al. 2016),",
         "and MultiQC (Ewels et al. 2016)."
-    ].join(' ').trim()
+    ].findAll { it }.join(' ').trim()
 
     return citation_text
 }
 
-def toolBibliographyText() {
+def toolBibliographyText(boolean include_nanoplot = true) {
     def reference_text = [
-        "<li>De Coster, W., & Rademakers, R. (2023). NanoPack2: population-scale evaluation of long-read sequencing data. Bioinformatics, 39(5), btad311.</li>",
+        include_nanoplot ? "<li>De Coster, W., & Rademakers, R. (2023). NanoPack2: population-scale evaluation of long-read sequencing data. Bioinformatics, 39(5), btad311.</li>" : "",
         "<li>Ewels, P., Magnusson, M., Lundin, S., & Käller, M. (2016). MultiQC: summarize analysis results for multiple tools and samples in a single report. Bioinformatics, 32(19), 3047–3048.</li>"
-    ].join(' ').trim()
+    ].findAll { it }.join(' ').trim()
 
     return reference_text
 }
 
-def methodsDescriptionText(mqc_methods_yaml) {
+def methodsDescriptionText(mqc_methods_yaml, boolean include_nanoplot = true) {
     def meta = [:]
     meta.workflow = workflow.toMap()
     meta["manifest_map"] = workflow.manifest.toMap()
@@ -372,8 +372,8 @@ def methodsDescriptionText(mqc_methods_yaml) {
     } else meta["doi_text"] = ""
     meta["nodoi_text"] = meta.manifest_map.doi ? "" : "<li>If available, make sure to update the text to include the Zenodo DOI of version of the pipeline used. </li>"
 
-    meta["tool_citations"] = toolCitationText()
-    meta["tool_bibliography"] = toolBibliographyText()
+    meta["tool_citations"] = toolCitationText(include_nanoplot)
+    meta["tool_bibliography"] = toolBibliographyText(include_nanoplot)
 
     def methods_text = mqc_methods_yaml.text
     def engine = new groovy.text.SimpleTemplateEngine()

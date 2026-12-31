@@ -11,8 +11,14 @@ report_section_order:
 export_plots: true
 disable_version_detection: true
 
+# Scope filename cleanup strictly to tool-added suffixes (never truncate sample IDs
+# containing _all, _unique, .markdup, or .merged in the middle of a name).
 extra_fn_clean_exts:
-  - ".markdup"
-  - ".merged"
-  - "_all"
-  - "_unique"
+  - type: regex
+    pattern: '_all\.featureCounts\.tsv\.summary$'
+  - type: regex
+    pattern: '_unique\.featureCounts\.tsv\.summary$'
+  - type: regex
+    pattern: '\.markdup(?:\.metrics\.txt|\.bam)?$'
+  - type: regex
+    pattern: '\.merged(?:\.bam)?$'

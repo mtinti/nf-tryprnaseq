@@ -248,12 +248,12 @@ workflow TRYPRNASEQ {
     ch_nanopore_reads = ch_reads_by_tech.nanopore
         .map { meta, reads -> [ meta, reads instanceof List ? reads[0] : reads ] }
 
-    if (!params.skip_nanoplot) {
-        NANOPLOT ( ch_nanopore_reads )
-        ch_multiqc_files = ch_multiqc_files.mix(
-            NANOPLOT.out.txt.flatMap { _meta, files -> files instanceof List ? files : [ files ] }
-        )
-    }
+    // Keep NANOPLOT invocation unconditional (empty channel when skipped) so toggling
+    // --skip_nanoplot never shifts Nextflow's internal eval numbering on MINIMAP2_ALIGN.
+    NANOPLOT ( params.skip_nanoplot ? Channel.empty() : ch_nanopore_reads )
+    ch_multiqc_files = ch_multiqc_files.mix(
+        NANOPLOT.out.txt.flatMap { _meta, files -> files instanceof List ? files : [ files ] }
+    )
 
     MINIMAP2_ALIGN (
         ch_nanopore_reads,
@@ -557,9 +557,14 @@ workflow TRYPRNASEQ {
         ch_multiqc_custom_methods_description = params.multiqc_methods_description ?
             file(params.multiqc_methods_description, checkIfExists: true) :
             file("${projectDir}/assets/methods_description_template.yml", checkIfExists: true)
-        ch_methods_description = Channel.value(
-            methodsDescriptionText(ch_multiqc_custom_methods_description)
-        )
+        ch_has_nanoplot = ch_samplesheet
+            .filter { meta, _payload -> meta.read_type == 'nanopore' && !params.skip_nanoplot }
+            .count()
+            .map { it > 0 }
+        ch_methods_description = ch_has_nanoplot
+            .map { include_nanoplot ->
+                methodsDescriptionText(ch_multiqc_custom_methods_description, include_nanoplot)
+            }
 
         ch_multiqc_files = ch_multiqc_files.mix(ch_collated_versions)
         ch_multiqc_files = ch_multiqc_files.mix(

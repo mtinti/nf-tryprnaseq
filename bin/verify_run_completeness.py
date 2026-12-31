@@ -7,27 +7,35 @@ Two modes:
    category (missing, empty, or unexpected extra files all fail) and writes a
    deterministic `run_inventory.tsv` recording exact relative publication paths
    (`category`, `sample`, `relpath`, `bytes`).
-2. Publication-check mode (`--verify-outdir <OUTDIR> --inventory <TSV>`):
+2. Publication-check mode (`--verify-outdir <OUTDIR> [--inventory <TSV>]`):
    Invoked by a cluster launcher *after* Nextflow exits 0 to confirm every
    inventory entry was actually published under `<OUTDIR>` with matching byte
-   size, plus any post-inventory files (e.g. `multiqc/multiqc_report.html`).
+   size, no duplicate rows, valid CRAM/CRAI MD5 digests and 6-check pass status,
+   and (when `--expected-samples` is provided) exact match against the expected
+   deliverable set reconstructed independently from the launch options.
 """
 
 from __future__ import annotations
 
 import argparse
 import csv
+import hashlib
 import sys
+from collections import Counter
 from pathlib import Path
+
+CRAM_CHECKS = ("file_end", "index", "read_count", "read_content", "reference", "alignments")
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p = argparse.ArgumentParser(description=__doc__)
-    # Task mode options
+    # Shared expectation options (required in task mode; optional independent cross-check in --verify-outdir mode)
     p.add_argument("--expected-samples", default="", help="Comma-separated expected sample IDs")
     p.add_argument("--expect-bam", action="store_true", help="Require bam/<sample>.bam + .bai")
     p.add_argument("--expect-cram", action="store_true", help="Require all 5 cram/<sample>.* archive files")
     p.add_argument("--expect-coverage", action="store_true", help="Require all + unique bigWig tracks")
+
+    # Task mode staged directory paths
     p.add_argument("--all-mat-dir", default="all_mat", help="Staged all-reads matrix directory")
     p.add_argument("--uniq-mat-dir", default="uniq_mat", help="Staged unique-reads matrix directory")
     p.add_argument("--bam-dir", default="bam", help="Staged BAM+BAI directory")
@@ -48,6 +56,52 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     return p.parse_args(argv)
 
 
+def parse_expected_samples(raw: str) -> list[str]:
+    items = [s.strip() for s in raw.split(",") if s.strip()]
+    if not items:
+        raise ValueError("--expected-samples must list at least one sample ID.")
+    if len(items) != len(set(items)):
+        raise ValueError(f"Duplicate IDs in --expected-samples: {items}")
+    return sorted(items)
+
+
+def expected_deliverables(
+    samples: list[str],
+    expect_bam: bool,
+    expect_cram: bool,
+    expect_coverage: bool,
+) -> list[tuple[str, str, str, str]]:
+    """Return expected (category, sample, staged_filename, published_relpath) tuples."""
+    rows: list[tuple[str, str, str, str]] = []
+    for name in (
+        "all_counts_matrix.tsv",
+        "all_tpm_matrix.tsv",
+        "all_rpkm_matrix.tsv",
+        "all_assignment_qc_mqc.tsv",
+    ):
+        rows.append(("counts_all", "COHORT", name, f"counts/{name}"))
+    for name in (
+        "unique_counts_matrix.tsv",
+        "unique_tpm_matrix.tsv",
+        "unique_rpkm_matrix.tsv",
+        "unique_assignment_qc_mqc.tsv",
+    ):
+        rows.append(("counts_unique", "COHORT", name, f"counts/{name}"))
+    if expect_bam:
+        for s in samples:
+            for ext in ("bam", "bam.bai"):
+                rows.append(("bam", s, f"{s}.{ext}", f"bam/{s}.{ext}"))
+    if expect_cram:
+        for s in samples:
+            for suf in (".cram", ".cram.crai", ".cram.md5", ".cram_check.tsv", ".cram_reference.tsv"):
+                rows.append(("cram", s, f"{s}{suf}", f"cram/{s}{suf}"))
+    if expect_coverage:
+        for s in samples:
+            rows.append(("coverage_all", s, f"{s}_all.bigWig", f"coverage/all/{s}_all.bigWig"))
+            rows.append(("coverage_unique", s, f"{s}_unique.bigWig", f"coverage/unique/{s}_unique.bigWig"))
+    return rows
+
+
 def staged_map(dirname: str) -> dict[str, Path]:
     d = Path(dirname)
     if not d.is_dir():
@@ -62,10 +116,6 @@ def verify_staged_category(
     errors: list[str],
     inventory: list[tuple[str, str, str, int]],
 ) -> None:
-    """Verify exact non-empty file set for one category.
-
-    expected_items: list of (sample, staged_filename, published_relpath)
-    """
     files = staged_map(staged_dir)
     expected_names: set[str] = set()
     for sample, name, relpath in expected_items:
@@ -82,94 +132,30 @@ def verify_staged_category(
 
 
 def run_task_mode(args: argparse.Namespace) -> int:
-    raw_samples = [s.strip() for s in args.expected_samples.split(",") if s.strip()]
-    if not raw_samples:
-        print("ERROR: --expected-samples must list at least one sample ID.", file=sys.stderr)
+    try:
+        expected = parse_expected_samples(args.expected_samples)
+    except ValueError as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
         return 1
-    if len(raw_samples) != len(set(raw_samples)):
-        print(f"ERROR: Duplicate IDs in --expected-samples: {raw_samples}", file=sys.stderr)
-        return 1
-    expected = sorted(raw_samples)
+
+    dir_by_cat = {
+        "counts_all": args.all_mat_dir,
+        "counts_unique": args.uniq_mat_dir,
+        "bam": args.bam_dir,
+        "cram": args.cram_dir,
+        "coverage_all": args.bw_all_dir,
+        "coverage_unique": args.bw_uniq_dir,
+    }
+    by_cat: dict[str, list[tuple[str, str, str]]] = {}
+    for cat, sample, fname, relpath in expected_deliverables(
+        expected, args.expect_bam, args.expect_cram, args.expect_coverage
+    ):
+        by_cat.setdefault(cat, []).append((sample, fname, relpath))
 
     errors: list[str] = []
     inventory: list[tuple[str, str, str, int]] = []
-
-    # 1. Cohort matrices + assignment QC tables (always required)
-    verify_staged_category(
-        "counts_all",
-        args.all_mat_dir,
-        [
-            ("COHORT", name, f"counts/{name}")
-            for name in (
-                "all_counts_matrix.tsv",
-                "all_tpm_matrix.tsv",
-                "all_rpkm_matrix.tsv",
-                "all_assignment_qc_mqc.tsv",
-            )
-        ],
-        errors,
-        inventory,
-    )
-    verify_staged_category(
-        "counts_unique",
-        args.uniq_mat_dir,
-        [
-            ("COHORT", name, f"counts/{name}")
-            for name in (
-                "unique_counts_matrix.tsv",
-                "unique_tpm_matrix.tsv",
-                "unique_rpkm_matrix.tsv",
-                "unique_assignment_qc_mqc.tsv",
-            )
-        ],
-        errors,
-        inventory,
-    )
-
-    # 2. Optional BAM+BAI export (--save_bam)
-    if args.expect_bam:
-        verify_staged_category(
-            "bam",
-            args.bam_dir,
-            [
-                (s, f"{s}.{ext}", f"bam/{s}.{ext}")
-                for s in expected
-                for ext in ("bam", "bam.bai")
-            ],
-            errors,
-            inventory,
-        )
-
-    # 3. Optional verified CRAM archives (--write_cram)
-    if args.expect_cram:
-        verify_staged_category(
-            "cram",
-            args.cram_dir,
-            [
-                (s, f"{s}{suf}", f"cram/{s}{suf}")
-                for s in expected
-                for suf in (".cram", ".cram.crai", ".cram.md5", ".cram_check.tsv", ".cram_reference.tsv")
-            ],
-            errors,
-            inventory,
-        )
-
-    # 4. Coverage bigWigs (required unless --skip_coverage)
-    if args.expect_coverage:
-        verify_staged_category(
-            "coverage_all",
-            args.bw_all_dir,
-            [(s, f"{s}_all.bigWig", f"coverage/all/{s}_all.bigWig") for s in expected],
-            errors,
-            inventory,
-        )
-        verify_staged_category(
-            "coverage_unique",
-            args.bw_uniq_dir,
-            [(s, f"{s}_unique.bigWig", f"coverage/unique/{s}_unique.bigWig") for s in expected],
-            errors,
-            inventory,
-        )
+    for cat, items in by_cat.items():
+        verify_staged_category(cat, dir_by_cat[cat], items, errors, inventory)
 
     if errors:
         for e in errors:
@@ -185,6 +171,58 @@ def run_task_mode(args: argparse.Namespace) -> int:
     return 0
 
 
+def md5_file(path: Path) -> str:
+    h = hashlib.md5()
+    with path.open("rb") as fh:
+        for chunk in iter(lambda: fh.read(1024 * 1024), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def verify_cram_integrity(outdir: Path, sample: str, errors: list[str]) -> None:
+    cram_dir = outdir / "cram"
+    md5_path = cram_dir / f"{sample}.cram.md5"
+    chk_path = cram_dir / f"{sample}.cram_check.tsv"
+
+    if chk_path.is_file():
+        with chk_path.open("r", encoding="utf-8") as fh:
+            reader = csv.DictReader(fh, delimiter="\t")
+            observed = Counter((row.get("check", ""), row.get("result", "")) for row in reader)
+        expected = Counter((c, "pass") for c in CRAM_CHECKS)
+        if observed != expected:
+            errors.append(f"CRAM check failure or unexpected rows in cram/{sample}.cram_check.tsv")
+
+    if md5_path.is_file():
+        recorded: dict[str, str] = {}
+        for line in md5_path.read_text(encoding="utf-8").splitlines():
+            parts = line.strip().split()
+            if not parts:
+                continue
+            if len(parts) != 2:
+                errors.append(f"Malformed MD5 line in cram/{sample}.cram.md5: {line!r}")
+                continue
+            digest, fname = parts[0].lower(), Path(parts[1]).name
+            if fname in recorded:
+                errors.append(f"Duplicate entry '{fname}' in cram/{sample}.cram.md5")
+            recorded[fname] = digest
+
+        required_targets = {f"{sample}.cram", f"{sample}.cram.crai"}
+        missing_targets = sorted(required_targets - set(recorded.keys()))
+        if missing_targets:
+            errors.append(f"cram/{sample}.cram.md5 missing checksum entries for: {missing_targets}")
+
+        for fname, exp_digest in sorted(recorded.items()):
+            target = cram_dir / fname
+            if not target.is_file():
+                errors.append(f"Checksum target missing for cram/{sample}.cram.md5: cram/{fname}")
+                continue
+            act_digest = md5_file(target)
+            if act_digest != exp_digest:
+                errors.append(
+                    f"MD5 mismatch for cram/{fname}: expected {exp_digest}, actual {act_digest}"
+                )
+
+
 def run_verify_outdir_mode(args: argparse.Namespace) -> int:
     outdir = Path(args.verify_outdir)
     inv_path = Path(args.inventory) if args.inventory else outdir / "pipeline_info" / "run_inventory.tsv"
@@ -195,19 +233,40 @@ def run_verify_outdir_mode(args: argparse.Namespace) -> int:
     if not inv_path.is_file() or inv_path.stat().st_size == 0:
         print(f"ERROR: Missing or empty inventory file: {inv_path}", file=sys.stderr)
         return 1
+    if (args.expect_bam or args.expect_cram or args.expect_coverage) and not args.expected_samples.strip():
+        print(
+            "ERROR: --expect-bam/--expect-cram/--expect-coverage in --verify-outdir mode require --expected-samples.",
+            file=sys.stderr,
+        )
+        return 1
 
     errors: list[str] = []
+    seen_relpaths: set[str] = set()
+    observed_keys: Counter[tuple[str, str, str]] = Counter()
+    cram_samples: set[str] = set()
     checked = 0
+
     with inv_path.open("r", encoding="utf-8") as fh:
         reader = csv.DictReader(fh, delimiter="\t")
         if reader.fieldnames != ["category", "sample", "relpath", "bytes"]:
             print(f"ERROR: Unexpected inventory header in {inv_path}: {reader.fieldnames}", file=sys.stderr)
             return 1
         for row in reader:
+            cat = (row["category"] or "").strip()
+            sample = (row["sample"] or "").strip()
             relpath = (row["relpath"] or "").strip()
             exp_bytes = int(row["bytes"])
-            target = outdir / relpath
             checked += 1
+
+            if relpath in seen_relpaths:
+                errors.append(f"Duplicate relpath in inventory: {relpath}")
+            seen_relpaths.add(relpath)
+            observed_keys[(cat, sample, relpath)] += 1
+
+            if cat == "cram" and sample:
+                cram_samples.add(sample)
+
+            target = outdir / relpath
             if not target.is_file():
                 errors.append(f"Published file missing: {relpath}")
             else:
@@ -220,6 +279,30 @@ def run_verify_outdir_mode(args: argparse.Namespace) -> int:
     if checked == 0:
         errors.append(f"Inventory file contains zero entries: {inv_path}")
 
+    # Independently verify expected deliverable set when --expected-samples is supplied
+    if args.expected_samples.strip():
+        try:
+            expected_samples = parse_expected_samples(args.expected_samples)
+        except ValueError as exc:
+            print(f"ERROR: {exc}", file=sys.stderr)
+            return 1
+        expected_keys = Counter(
+            (cat, sample, relpath)
+            for cat, sample, _fname, relpath in expected_deliverables(
+                expected_samples, args.expect_bam, args.expect_cram, args.expect_coverage
+            )
+        )
+        missing_rows = sorted((expected_keys - observed_keys).elements())
+        extra_rows = sorted((observed_keys - expected_keys).elements())
+        if missing_rows:
+            errors.append(f"Inventory missing expected deliverable(s): {[r[2] for r in missing_rows]}")
+        if extra_rows:
+            errors.append(f"Inventory has unexpected or duplicate deliverable(s): {[r[2] for r in extra_rows]}")
+
+    # Verify CRAM/CRAI MD5 digests and 6-check status for every archived sample
+    for sample in sorted(cram_samples):
+        verify_cram_integrity(outdir, sample, errors)
+
     for extra_rel in args.require_file:
         target = outdir / extra_rel
         if not target.is_file() or target.stat().st_size == 0:
@@ -231,7 +314,10 @@ def run_verify_outdir_mode(args: argparse.Namespace) -> int:
         print(f"Published output verification failed with {len(errors)} error(s).", file=sys.stderr)
         return 1
 
-    print(f"OK: Verified {checked} inventory file(s) and {len(args.require_file)} extra file(s) in {outdir}")
+    print(
+        f"OK: Verified {checked} inventory file(s), {len(cram_samples)} CRAM archive digest(s), "
+        f"and {len(args.require_file)} extra file(s) in {outdir}"
+    )
     return 0
 
 

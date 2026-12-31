@@ -48,14 +48,42 @@ nextflow_process {
             assert lines.size() == 27
             assert invFile.text.contains('cram\tS1\tcram/S1.cram_reference.tsv\t')
 
-            // Exercise --verify-outdir mode: passes when published, fails when any file or extra required file is missing
+            // Exercise --verify-outdir mode with real CRAM MD5 + 6-check status + independent expected-samples check
             def pubRoot = new File("${outputDir}/pub_check")
+            def md5Hex = { byte[] data ->
+                java.security.MessageDigest.getInstance('MD5').digest(data).encodeHex().toString()
+            }
+            def validChk = ([
+                "check\tresult\tdetail",
+                "file_end\tpass\tok",
+                "index\tpass\tok",
+                "read_count\tpass\tok",
+                "read_content\tpass\tok",
+                "reference\tpass\tok",
+                "alignments\tpass\tok"
+            ].join("\n") + "\n")
+
+            def rowMap = [:]
             lines.drop(1).each { row ->
                 def cols = row.split('\t')
                 def dst = new File(pubRoot, cols[2])
                 dst.parentFile.mkdirs()
-                dst.bytes = new byte[cols[3].toInteger()]
+                dst.text = "payload_${cols[2]}\n"
+                rowMap[cols[2]] = [ cols[0], cols[1], cols[2], dst.length() ]
             }
+            ['S1', 'S2'].each { s ->
+                def chkF = new File(pubRoot, "cram/${s}.cram_check.tsv")
+                chkF.text = validChk
+                rowMap["cram/${s}.cram_check.tsv"][3] = chkF.length()
+                def cramBytes = new File(pubRoot, "cram/${s}.cram").bytes
+                def craiBytes = new File(pubRoot, "cram/${s}.cram.crai").bytes
+                def md5F = new File(pubRoot, "cram/${s}.cram.md5")
+                md5F.text = "${md5Hex(cramBytes)}  ${s}.cram\n${md5Hex(craiBytes)}  ${s}.cram.crai\n"
+                rowMap["cram/${s}.cram.md5"][3] = md5F.length()
+            }
+            def pubInv = new File(pubRoot, 'pipeline_info/run_inventory.tsv')
+            pubInv.parentFile.mkdirs()
+            pubInv.text = (['category\tsample\trelpath\tbytes'] + rowMap.values().collect { it.join('\t') }).join('\n') + '\n'
             def mqc = new File(pubRoot, 'multiqc/multiqc_report.html')
             mqc.parentFile.mkdirs()
             mqc.text = "<html>ok</html>\n"
@@ -63,17 +91,57 @@ nextflow_process {
             def okProc = [
                 'python3', "${projectDir}/bin/verify_run_completeness.py",
                 '--verify-outdir', pubRoot.toString(),
-                '--inventory', invFile.toString(),
+                '--expected-samples', 'S1,S2',
+                '--expect-bam', '--expect-cram', '--expect-coverage',
                 '--require-file', 'multiqc/multiqc_report.html'
             ].execute()
             assert okProc.waitFor() == 0 : okProc.err.text
 
-            // Delete one published bigWig (simulating disabled publishDir) -> must fail
+            // 1) Independent expected-samples mismatch must fail
+            def wrongSamplesProc = [
+                'python3', "${projectDir}/bin/verify_run_completeness.py",
+                '--verify-outdir', pubRoot.toString(),
+                '--expected-samples', 'S1,S2,S3',
+                '--expect-bam', '--expect-cram', '--expect-coverage'
+            ].execute()
+            assert wrongSamplesProc.waitFor() != 0
+            assert wrongSamplesProc.err.text.contains('missing expected deliverable')
+
+            // 2) Duplicate inventory row must fail
+            def dupInv = new File(pubRoot, 'pipeline_info/dup_inventory.tsv')
+            def origInvLines = pubInv.readLines()
+            dupInv.text = (origInvLines + [ origInvLines[1] ]).join('\n') + '\n'
+            def dupProc = [
+                'python3', "${projectDir}/bin/verify_run_completeness.py",
+                '--verify-outdir', pubRoot.toString(),
+                '--inventory', dupInv.toString()
+            ].execute()
+            assert dupProc.waitFor() != 0
+            assert dupProc.err.text.contains('Duplicate relpath')
+
+            // 3) Same-size 1-byte bit flip in published CRAM must fail MD5 verification
+            def cramF = new File(pubRoot, 'cram/S1.cram')
+            def origCramBytes = cramF.bytes
+            def flipped = java.util.Arrays.copyOf(origCramBytes, origCramBytes.length)
+            flipped[0] = (byte) (flipped[0] ^ 0xFF)
+            cramF.bytes = flipped
+            def corruptProc = [
+                'python3', "${projectDir}/bin/verify_run_completeness.py",
+                '--verify-outdir', pubRoot.toString(),
+                '--expected-samples', 'S1,S2',
+                '--expect-bam', '--expect-cram', '--expect-coverage'
+            ].execute()
+            assert corruptProc.waitFor() != 0
+            assert corruptProc.err.text.contains('MD5 mismatch for cram/S1.cram')
+            cramF.bytes = origCramBytes
+
+            // 4) Delete one published bigWig (simulating disabled publishDir) -> must fail
             assert new File(pubRoot, 'coverage/unique/S1_unique.bigWig').delete()
             def missProc = [
                 'python3', "${projectDir}/bin/verify_run_completeness.py",
                 '--verify-outdir', pubRoot.toString(),
-                '--inventory', invFile.toString(),
+                '--expected-samples', 'S1,S2',
+                '--expect-bam', '--expect-cram', '--expect-coverage',
                 '--require-file', 'multiqc/multiqc_report.html'
             ].execute()
             assert missProc.waitFor() != 0
