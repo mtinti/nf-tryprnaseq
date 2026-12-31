@@ -1,0 +1,177 @@
+nextflow_pipeline {
+
+    name "Test convert_myrnaseq_csv.py and split-vs-combined cohort aggregation (matrices + MultiQC)"
+    script "../main.nf"
+    tag "pipeline"
+    tag "ci"
+
+    test("Split per-sample array outputs aggregate to byte-identical matrices and collision-free MultiQC vs combined run") {
+
+        setup {
+            def tmpDir = file("$outputDir/cohort_test")
+            tmpDir.mkdirs()
+
+            // 1) Verify convert_myrnaseq_csv.py handles run_tag merge, sra_paired, nanopore, and ftp->https rewrite
+            def legacyCsv = file("$tmpDir/legacy.csv")
+            legacyCsv.text = [
+                "sample_name,read_type,source_type,file_path_1,file_path_2,checksum_1,checksum_2,run_tag",
+                "PE_REV,paired,local,${projectDir}/tests/testdata/reads/pe_rev_R1.fastq.gz,${projectDir}/tests/testdata/reads/pe_rev_R2.fastq.gz,,,PE_REV",
+                "PE_M_L1,paired,local,${projectDir}/tests/testdata/reads/pe_lane1_R1.fastq.gz,${projectDir}/tests/testdata/reads/pe_lane1_R2.fastq.gz,,,PE_MERGED",
+                "PE_M_L2,paired,local,${projectDir}/tests/testdata/reads/pe_lane2_R1.fastq.gz,${projectDir}/tests/testdata/reads/pe_lane2_R2.fastq.gz,,,PE_MERGED",
+                "SE_FWD,single,ftp,ftp://ftp.sra.ebi.ac.uk/vol1/fastq/ERR000/ERR000001/ERR000001.fastq.gz,,abc123,,SE_FWD",
+                "ONT_LONG,nanopore,local,${projectDir}/tests/testdata/reads/ont_long.fastq.gz,,,,ONT_LONG",
+                "SRA_DEMO,paired,sra_paired,SRR35542580,,deadbeef,cafebabe,SRA_DEMO"
+            ].join("\n") + "\n"
+
+            def convOut = file("$tmpDir/converted.csv")
+            def convProc = [
+                "python3", "${projectDir}/bin/convert_myrnaseq_csv.py",
+                "--input", legacyCsv.toString(),
+                "--output", convOut.toString()
+            ].execute()
+            assert convProc.waitFor() == 0 : convProc.err.text
+            def convTxt = convOut.text
+            assert convTxt.contains("PE_MERGED,${projectDir}/tests/testdata/reads/pe_lane1_R1.fastq.gz,${projectDir}/tests/testdata/reads/pe_lane1_R2.fastq.gz,paired,unstranded,,,PE_M_L1_lib")
+            assert convTxt.contains("PE_MERGED,${projectDir}/tests/testdata/reads/pe_lane2_R1.fastq.gz,${projectDir}/tests/testdata/reads/pe_lane2_R2.fastq.gz,paired,unstranded,,,PE_M_L2_lib")
+            assert convTxt.contains("SE_FWD,https://ftp.sra.ebi.ac.uk/vol1/fastq/ERR000/ERR000001/ERR000001.fastq.gz,,single,unstranded,abc123,,SE_FWD_lib")
+            assert convTxt.contains("SRA_DEMO,SRR35542580,,paired,unstranded,,,SRA_DEMO_lib")
+
+            // Also verify --list-tasks on submit_nextflow_slurm_array.sh
+            def listProc = [
+                "bash", "${projectDir}/scripts/submit_nextflow_slurm_array.sh",
+                "--list-tasks", convOut.toString()
+            ].execute()
+            assert listProc.waitFor() == 0 : listProc.err.text
+            def listTxt = listProc.text
+            assert listTxt.contains("PE_MERGED") && listTxt.contains("2\tlocal")
+            assert listTxt.contains("SRA_DEMO") && listTxt.contains("1\tsra")
+
+            // 2) Prepare a 2-sample cohort (2-lane PE_MERGED + ONT_LONG) for combined vs split aggregation test
+            def cohortCsv = file("$tmpDir/cohort.csv")
+            cohortCsv.text = [
+                "sample,fastq_1,fastq_2,read_type,strandedness,md5_1,md5_2",
+                "PE_MERGED,${projectDir}/tests/testdata/reads/pe_lane1_R1.fastq.gz,${projectDir}/tests/testdata/reads/pe_lane1_R2.fastq.gz,paired,reverse,,",
+                "PE_MERGED,${projectDir}/tests/testdata/reads/pe_lane2_R1.fastq.gz,${projectDir}/tests/testdata/reads/pe_lane2_R2.fastq.gz,paired,reverse,,",
+                "ONT_LONG,${projectDir}/tests/testdata/reads/ont_long.fastq.gz,,nanopore,forward,,"
+            ].join("\n") + "\n"
+        }
+
+        when {
+            // Run the combined 2-sample cohort via nf-test pipeline harness
+            params {
+                outdir        = "$outputDir/combined"
+                input         = "$outputDir/cohort_test/cohort.csv"
+                fasta         = "${projectDir}/tests/testdata/genome/genome.fa"
+                gtf           = "${projectDir}/tests/testdata/genome/annotation.gtf"
+                gff           = null
+                skip_coverage = true
+                skip_multiqc  = true
+            }
+        }
+
+        then {
+            assert workflow.success
+
+            def tmpDir = file("$outputDir/cohort_test")
+            def perSampleDir = file("$outputDir/per_sample")
+            perSampleDir.mkdirs()
+
+            // Run the exact same 2 samples independently (simulating 2 Slurm array tasks)
+            def arch = System.getProperty("os.arch").toLowerCase()
+            def nfProfile = (arch.contains("aarch64") || arch.contains("arm")) ? "test,docker,arm" : "test,docker"
+            def dockerPlatform = (arch.contains("aarch64") || arch.contains("arm")) ? "--platform=linux/amd64" : ""
+
+            def splitDefs = [
+                "PE_MERGED": [
+                    "sample,fastq_1,fastq_2,read_type,strandedness,md5_1,md5_2",
+                    "PE_MERGED,${projectDir}/tests/testdata/reads/pe_lane1_R1.fastq.gz,${projectDir}/tests/testdata/reads/pe_lane1_R2.fastq.gz,paired,reverse,,",
+                    "PE_MERGED,${projectDir}/tests/testdata/reads/pe_lane2_R1.fastq.gz,${projectDir}/tests/testdata/reads/pe_lane2_R2.fastq.gz,paired,reverse,,"
+                ],
+                "ONT_LONG": [
+                    "sample,fastq_1,fastq_2,read_type,strandedness,md5_1,md5_2",
+                    "ONT_LONG,${projectDir}/tests/testdata/reads/ont_long.fastq.gz,,nanopore,forward,,"
+                ]
+            ]
+
+            splitDefs.each { sid, lines ->
+                def sCsv = file("$tmpDir/${sid}.csv")
+                sCsv.text = lines.join("\n") + "\n"
+                def sOut = file("$perSampleDir/${sid}")
+                def sWork = file("$tmpDir/work_${sid}")
+                def nfCmd = [
+                    "nextflow", "run", "${projectDir}/main.nf",
+                    "-profile", nfProfile,
+                    "-work-dir", sWork.toString(),
+                    "--input", sCsv.toString(),
+                    "--fasta", "${projectDir}/tests/testdata/genome/genome.fa",
+                    "--gtf", "${projectDir}/tests/testdata/genome/annotation.gtf",
+                    "--outdir", sOut.toString(),
+                    "--skip_coverage", "true",
+                    "--skip_multiqc", "true"
+                ]
+                def p = nfCmd.execute()
+                def outBuf = new StringBuilder()
+                def errBuf = new StringBuilder()
+                p.waitForProcessOutput(outBuf, errBuf)
+                assert p.exitValue() == 0 : "Split run failed for ${sid}:\n${outBuf}\n${errBuf}"
+                file("$sOut/.verified_ok").text = "sample=${sid}\n"
+            }
+
+            // Missing-marker negative check: remove ONT_LONG/.verified_ok and confirm --array=2 is reported
+            assert file("$perSampleDir/ONT_LONG/.verified_ok").delete()
+            def missProc = [
+                "python3", "${projectDir}/bin/aggregate_cohort.py",
+                "--samplesheet", "$tmpDir/cohort.csv",
+                "--per-sample-dir", perSampleDir.toString(),
+                "--outdir", "$outputDir/cohort_miss"
+            ].execute()
+            assert missProc.waitFor() != 0
+            assert missProc.err.text.contains("--array=2")
+            file("$perSampleDir/ONT_LONG/.verified_ok").text = "sample=ONT_LONG\n"
+
+            // Full aggregation + cohort MultiQC inside MultiQC container
+            def mqcCmd = "docker run --rm ${dockerPlatform} -v ${outputDir}:${outputDir} -v ${projectDir}:${projectDir}:ro quay.io/biocontainers/multiqc:1.29--pyhdfd78af_0 multiqc"
+            def aggProc = [
+                "python3", "${projectDir}/bin/aggregate_cohort.py",
+                "--samplesheet", "$tmpDir/cohort.csv",
+                "--per-sample-dir", perSampleDir.toString(),
+                "--outdir", "$outputDir/aggregated",
+                "--run-multiqc",
+                "--multiqc-cmd", mqcCmd
+            ].execute()
+            def aggOut = new StringBuilder()
+            def aggErr = new StringBuilder()
+            aggProc.waitForProcessOutput(aggOut, aggErr)
+            assert aggProc.exitValue() == 0 : "aggregate_cohort.py failed:\n${aggOut}\n${aggErr}"
+
+            // Assert byte-identical cohort matrices + assignment QC tables between combined and split-aggregated runs!
+            def filesToMatch = [
+                "all_counts_matrix.tsv",
+                "all_tpm_matrix.tsv",
+                "all_rpkm_matrix.tsv",
+                "all_assignment_qc_mqc.tsv",
+                "unique_counts_matrix.tsv",
+                "unique_tpm_matrix.tsv",
+                "unique_rpkm_matrix.tsv",
+                "unique_assignment_qc_mqc.tsv"
+            ]
+            assertAll(
+                {
+                    filesToMatch.each { fn ->
+                        def comb = file("$outputDir/combined/counts/${fn}").text
+                        def agg  = file("$outputDir/aggregated/counts/${fn}").text
+                        assert comb == agg : "Mismatch in ${fn} between combined and split-aggregated runs!"
+                    }
+                },
+                { assert file("$outputDir/aggregated/cohort_manifest.tsv").readLines().size() == 3 },
+                { assert file("$outputDir/aggregated/multiqc/multiqc_report.html").size() > 0 },
+                {
+                    def srcTxt = file("$outputDir/aggregated/multiqc/multiqc_data/multiqc_sources.txt").text
+                    assert srcTxt.contains("PE_MERGED_T1")
+                    assert srcTxt.contains("PE_MERGED_T2")
+                    assert srcTxt.contains("ONT_LONG")
+                }
+            )
+        }
+    }
+}
