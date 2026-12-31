@@ -1,11 +1,11 @@
 nextflow_process {
 
-    name "Test DOWNLOAD_FASTQ ENA FTP-to-HTTPS rewrite and curl download"
+    name "Test DOWNLOAD_FASTQ curl download"
     script "../modules/local/download_fastq/main.nf"
     process "DOWNLOAD_FASTQ"
     tag "ci"
 
-    test("ENA ftp://ftp.sra.ebi.ac.uk URLs are rewritten to https:// when prefer_https_for_ena is true (stub)") {
+    test("Paired-end stub produces deterministic R1/R2 FASTQ filenames") {
 
         options "-stub"
 
@@ -18,11 +18,10 @@ nextflow_process {
                 input[0] = [
                     [ id: 'ENA_PE', single_end: false ],
                     [
-                        'ftp://ftp.sra.ebi.ac.uk/vol1/fastq/ERR000/ERR000001/ERR000001_1.fastq.gz',
-                        'ftp://ftp.sra.ebi.ac.uk/vol1/fastq/ERR000/ERR000001/ERR000001_2.fastq.gz'
+                        'https://ftp.sra.ebi.ac.uk/vol1/fastq/ERR000/ERR000001/ERR000001_1.fastq.gz',
+                        'https://ftp.sra.ebi.ac.uk/vol1/fastq/ERR000/ERR000001/ERR000001_2.fastq.gz'
                     ]
                 ]
-                input[1] = true
                 """
             }
         }
@@ -70,7 +69,6 @@ nextflow_process {
                     [ id: 'HTTP_PE', single_end: false ],
                     [ "http://\${host}:\${port}/pe_rev_R1.fastq.gz", "http://\${host}:\${port}/pe_rev_R2.fastq.gz" ]
                 ]
-                input[1] = true
                 """
             }
         }

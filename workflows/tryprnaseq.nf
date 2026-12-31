@@ -31,36 +31,12 @@ include { COUNTS_MERGE_TPM as COUNTS_MERGE_TPM_ALL         } from '../modules/lo
 include { COUNTS_MERGE_TPM as COUNTS_MERGE_TPM_UNIQUE      } from '../modules/local/counts_merge_tpm/main'
 include { DEEPTOOLS_BAMCOVERAGE as BAMCOVERAGE_ALL         } from '../modules/nf-core/deeptools/bamcoverage/main'
 include { DEEPTOOLS_BAMCOVERAGE as BAMCOVERAGE_UNIQUE      } from '../modules/nf-core/deeptools/bamcoverage/main'
+include { VERIFY_RUN_COMPLETENESS                          } from '../modules/local/verify_run_completeness/main'
 include { MULTIQC                                          } from '../modules/nf-core/multiqc/main'
 include { paramsSummaryMap                                 } from 'plugin/nf-schema'
 include { paramsSummaryMultiqc                             } from '../subworkflows/nf-core/utils_nfcore_pipeline'
 include { softwareVersionsToYAML                           } from '../subworkflows/nf-core/utils_nfcore_pipeline'
 include { methodsDescriptionText                           } from '../subworkflows/local/utils_nfcore_tryprnaseq_pipeline'
-
-/*
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-    HELPERS
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-*/
-
-def verifyBranchCompleteness(String branch_name, ch_ids, ch_expected_samples) {
-    ch_ids
-        .toList()
-        .map { [ it ] }
-        .combine(ch_expected_samples.map { [ it ] })
-        .map { observed_raw, expected_list ->
-            def observed_sorted = observed_raw.collect { it.toString() }.sort()
-            def expected_sorted = expected_list.collect { it.toString() }.sort()
-            if (observed_sorted != expected_sorted) {
-                error(
-                    "Completeness check failed for '${branch_name}': " +
-                    "expected ${expected_sorted.size()} sample(s) ${expected_sorted}, " +
-                    "observed ${observed_sorted.size()} sample(s) ${observed_sorted}."
-                )
-            }
-            return true
-        }
-}
 
 /*
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -79,12 +55,11 @@ workflow TRYPRNASEQ {
     ch_multiqc_files = Channel.empty()
 
     // Expected unique sample IDs derived once from the validated samplesheet
-    ch_expected_samples = ch_samplesheet
+    ch_expected_samples_csv = ch_samplesheet
         .map { meta, _payload -> meta.sample_id.toString() }
         .unique()
         .toList()
-        .map { it.sort() }
-    ch_expected_samples_csv = ch_expected_samples.map { it.join(',') }
+        .map { it.sort().join(',') }
 
     //
     // 1. Reference genome & annotation preparation (reusable value channels; supports plain & .gz)
@@ -172,8 +147,7 @@ workflow TRYPRNASEQ {
         }
 
     DOWNLOAD_FASTQ (
-        ch_input_branched.remote,
-        params.prefer_https_for_ena
+        ch_input_branched.remote
     )
 
     ch_downloaded_reads = DOWNLOAD_FASTQ.out.reads
@@ -199,7 +173,7 @@ workflow TRYPRNASEQ {
     )
 
     ch_verified_direct = ch_direct_branched.has_md5
-        .join(CHECK_MD5.out.verified, failOnMismatch: true, failOnDuplicate: true)
+        .join(CHECK_MD5.out.verified, failOnDuplicate: true)
         .map { meta, reads, _verified -> [ meta, reads ] }
 
     ch_reads = ch_verified_direct
@@ -279,15 +253,15 @@ workflow TRYPRNASEQ {
     )
 
     //
-    // 4. Single sample-assembly boundary: strictly pair each lane's aligned BAM + aligner FASTQs,
+    // 4. Single sample-assembly boundary: pair each lane's aligned BAM + aligner FASTQs,
     //    verify exact expected lane membership & order once, then merge technical replicates
     //
     ch_illumina_lane_complete = ch_trimmed_reads
-        .join(BOWTIE2_ALIGN.out.bam, failOnMismatch: true, failOnDuplicate: true)
+        .join(BOWTIE2_ALIGN.out.bam, failOnDuplicate: true)
         .map { meta, reads, bam -> [ meta, bam, (reads instanceof List ? reads : [ reads ]) ] }
 
     ch_nanopore_lane_complete = ch_reads_by_tech.nanopore
-        .join(MINIMAP2_ALIGN.out.bam, failOnMismatch: true, failOnDuplicate: true)
+        .join(MINIMAP2_ALIGN.out.bam, failOnDuplicate: true)
         .map { meta, reads, bam -> [ meta, bam, (reads instanceof List ? reads : [ reads ]) ] }
 
     ch_assembled_samples = ch_illumina_lane_complete
@@ -366,24 +340,34 @@ workflow TRYPRNASEQ {
     SAMTOOLS_INDEX ( ch_final_bam )
 
     ch_bam_bai = ch_final_bam
-        .join(SAMTOOLS_INDEX.out.index, failOnMismatch: true, failOnDuplicate: true)
-
-    verifyBranchCompleteness('indexed_bam', ch_bam_bai.map { meta, _b, _i -> meta.id }, ch_expected_samples)
+        .join(SAMTOOLS_INDEX.out.index, failOnDuplicate: true)
 
     //
     // 5b. Unified final BAM+BAI export (--save_bam) & full 6-check CRAM archive (--write_cram)
     //
+    ch_published_bam_ids   = Channel.value([])
+    ch_published_bam_files = Channel.value([])
     if (params.save_bam) {
         PUBLISH_FINAL_BAM ( ch_bam_bai )
+        ch_published_bam_ids   = PUBLISH_FINAL_BAM.out.bam_bai.map { meta, _b, _i -> meta.id }.toList()
+        ch_published_bam_files = PUBLISH_FINAL_BAM.out.bam_bai.flatMap { _meta, bam, bai -> [ bam, bai ] }.toList()
     }
 
+    ch_published_cram_ids   = Channel.value([])
+    ch_published_cram_files = Channel.value([])
     if (params.write_cram) {
         ch_cram_input = ch_bam_bai
             .map { meta, bam, bai -> [ meta.id, meta, bam, bai ] }
-            .join(ch_sample_fastqs, failOnMismatch: true, failOnDuplicate: true)
+            .join(ch_sample_fastqs, failOnDuplicate: true)
             .map { _sid, meta, bam, bai, fq1, fq2 -> [ meta, bam, bai, fq1, fq2 ] }
 
         CRAM_ARCHIVE ( ch_cram_input, ch_fasta_fai )
+        ch_published_cram_ids   = CRAM_ARCHIVE.out.report.map { meta, _r -> meta.id }.toList()
+        ch_published_cram_files = CRAM_ARCHIVE.out.cram.map { it[1] }
+            .mix(CRAM_ARCHIVE.out.crai.map { it[1] })
+            .mix(CRAM_ARCHIVE.out.md5.map { it[1] })
+            .mix(CRAM_ARCHIVE.out.report.map { it[1] })
+            .toList()
     }
 
     //
@@ -405,16 +389,15 @@ workflow TRYPRNASEQ {
 
     //
     // 7. Manifest-driven cohort count / TPM / RPKM matrices + assignment QC (all & unique)
+    //    Manifest text is passed as a val and written inside the task (no collectFile shutdown race)
     //
     ch_fc_all_paired = FEATURECOUNTS_ALL.out.counts
-        .join(FEATURECOUNTS_ALL.out.summary, failOnMismatch: true, failOnDuplicate: true)
-    verifyBranchCompleteness('counts_all', ch_fc_all_paired.map { meta, _c, _s -> meta.id }, ch_expected_samples)
+        .join(FEATURECOUNTS_ALL.out.summary, failOnDuplicate: true)
 
     ch_fc_all_manifest = ch_fc_all_paired
         .map { meta, counts, summary -> "${meta.id}\t${counts.name}\t${summary.name}" }
         .toList()
-        .map { rows -> (["sample_id\tcount_file\tsummary_file"] + rows.sort()).join('\n') + '\n' }
-        .collectFile(name: 'all_counts_manifest.tsv')
+        .map { rows -> (["sample_id\tcount_file\tsummary_file"] + rows.sort()).join('\n') }
 
     COUNTS_MERGE_TPM_ALL (
         'all',
@@ -427,14 +410,12 @@ workflow TRYPRNASEQ {
     )
 
     ch_fc_uniq_paired = FEATURECOUNTS_UNIQUE.out.counts
-        .join(FEATURECOUNTS_UNIQUE.out.summary, failOnMismatch: true, failOnDuplicate: true)
-    verifyBranchCompleteness('counts_unique', ch_fc_uniq_paired.map { meta, _c, _s -> meta.id }, ch_expected_samples)
+        .join(FEATURECOUNTS_UNIQUE.out.summary, failOnDuplicate: true)
 
     ch_fc_uniq_manifest = ch_fc_uniq_paired
         .map { meta, counts, summary -> "${meta.id}\t${counts.name}\t${summary.name}" }
         .toList()
-        .map { rows -> (["sample_id\tcount_file\tsummary_file"] + rows.sort()).join('\n') + '\n' }
-        .collectFile(name: 'unique_counts_manifest.tsv')
+        .map { rows -> (["sample_id\tcount_file\tsummary_file"] + rows.sort()).join('\n') }
 
     COUNTS_MERGE_TPM_UNIQUE (
         'unique',
@@ -453,6 +434,10 @@ workflow TRYPRNASEQ {
     //
     // 8. Coverage tracks (consistent with duplicate policy unless --coverage_ignore_duplicates)
     //
+    ch_bw_all_ids    = Channel.value([])
+    ch_bw_all_files  = Channel.value([])
+    ch_bw_uniq_ids   = Channel.value([])
+    ch_bw_uniq_files = Channel.value([])
     if (!params.skip_coverage) {
         BAMCOVERAGE_ALL (
             ch_bam_bai,
@@ -460,6 +445,8 @@ workflow TRYPRNASEQ {
             ch_fai_only,
             [ [], [] ]
         )
+        ch_bw_all_ids   = BAMCOVERAGE_ALL.out.bigwig.map { meta, _bw -> meta.id }.toList()
+        ch_bw_all_files = BAMCOVERAGE_ALL.out.bigwig.map { it[1] }.toList()
 
         BAMCOVERAGE_UNIQUE (
             ch_bam_bai,
@@ -467,7 +454,42 @@ workflow TRYPRNASEQ {
             ch_fai_only,
             [ [], [] ]
         )
+        ch_bw_uniq_ids   = BAMCOVERAGE_UNIQUE.out.bigwig.map { meta, _bw -> meta.id }.toList()
+        ch_bw_uniq_files = BAMCOVERAGE_UNIQUE.out.bigwig.map { it[1] }.toList()
     }
+
+    //
+    // 8b. Task-level final deliverable completeness check + run_inventory.tsv
+    //     Runs as a process (never a channel operator), so errorStrategy='finish' is never interrupted
+    //
+    ch_all_mat_files = COUNTS_MERGE_TPM_ALL.out.counts
+        .mix(COUNTS_MERGE_TPM_ALL.out.tpm)
+        .mix(COUNTS_MERGE_TPM_ALL.out.rpkm)
+        .mix(COUNTS_MERGE_TPM_ALL.out.qc)
+        .toList()
+
+    ch_uniq_mat_files = COUNTS_MERGE_TPM_UNIQUE.out.counts
+        .mix(COUNTS_MERGE_TPM_UNIQUE.out.tpm)
+        .mix(COUNTS_MERGE_TPM_UNIQUE.out.rpkm)
+        .mix(COUNTS_MERGE_TPM_UNIQUE.out.qc)
+        .toList()
+
+    VERIFY_RUN_COMPLETENESS (
+        ch_expected_samples_csv,
+        params.save_bam as boolean,
+        params.write_cram as boolean,
+        !(params.skip_coverage as boolean),
+        ch_published_bam_ids,
+        ch_published_cram_ids,
+        ch_bw_all_ids,
+        ch_bw_uniq_ids,
+        ch_all_mat_files,
+        ch_uniq_mat_files,
+        ch_published_bam_files,
+        ch_published_cram_files,
+        ch_bw_all_files,
+        ch_bw_uniq_files
+    )
 
     //
     // 9. Collate software versions (Nextflow 25.04 topic:versions + versions.yml files)
@@ -554,5 +576,6 @@ workflow TRYPRNASEQ {
     counts_unique  = COUNTS_MERGE_TPM_UNIQUE.out.counts
     tpm_all        = COUNTS_MERGE_TPM_ALL.out.tpm
     tpm_unique     = COUNTS_MERGE_TPM_UNIQUE.out.tpm
+    inventory      = VERIFY_RUN_COMPLETENESS.out.inventory
     versions       = ch_collated_versions
 }

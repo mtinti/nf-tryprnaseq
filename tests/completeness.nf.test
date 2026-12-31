@@ -1,0 +1,132 @@
+nextflow_pipeline {
+
+    name "Test VERIFY_RUN_COMPLETENESS rejects missing requested deliverables"
+    script "../main.nf"
+    tag "pipeline"
+    tag "ci"
+
+    test("Skipping CRAM_ARCHIVE with --write_cram true fails in VERIFY_RUN_COMPLETENESS") {
+
+        setup {
+            def csv = file("$outputDir/se.csv")
+            csv.text = [
+                "sample,fastq_1,fastq_2,read_type,strandedness,md5_1,md5_2",
+                "SE_FWD,${projectDir}/tests/testdata/reads/se_fwd.fastq.gz,,single,forward,,"
+            ].join("\n") + "\n"
+            file("$outputDir/skip_cram.config").text = "process { withName: 'CRAM_ARCHIVE' { ext.when = false } }\n"
+        }
+
+        options "-c $outputDir/skip_cram.config"
+
+        when {
+            params {
+                outdir        = "$outputDir"
+                input         = "$outputDir/se.csv"
+                fasta         = "${projectDir}/tests/testdata/genome/genome.fa"
+                gtf           = "${projectDir}/tests/testdata/genome/annotation.gtf"
+                gff           = null
+                write_cram    = true
+                skip_coverage = true
+                skip_multiqc  = true
+            }
+        }
+
+        then {
+            assert workflow.failed
+            assert workflow.trace.failed().any { it.name.contains('VERIFY_RUN_COMPLETENESS') }
+        }
+    }
+
+    test("Skipping BAMCOVERAGE_UNIQUE with coverage enabled fails in VERIFY_RUN_COMPLETENESS") {
+
+        setup {
+            def csv = file("$outputDir/se.csv")
+            csv.text = [
+                "sample,fastq_1,fastq_2,read_type,strandedness,md5_1,md5_2",
+                "SE_FWD,${projectDir}/tests/testdata/reads/se_fwd.fastq.gz,,single,forward,,"
+            ].join("\n") + "\n"
+            file("$outputDir/skip_bw.config").text = "process { withName: 'BAMCOVERAGE_UNIQUE' { ext.when = false } }\n"
+        }
+
+        options "-c $outputDir/skip_bw.config"
+
+        when {
+            params {
+                outdir        = "$outputDir"
+                input         = "$outputDir/se.csv"
+                fasta         = "${projectDir}/tests/testdata/genome/genome.fa"
+                gtf           = "${projectDir}/tests/testdata/genome/annotation.gtf"
+                gff           = null
+                skip_coverage = false
+                skip_multiqc  = true
+            }
+        }
+
+        then {
+            assert workflow.failed
+            assert workflow.trace.failed().any { it.name.contains('VERIFY_RUN_COMPLETENESS') }
+        }
+    }
+
+    test("Skipping COUNTS_MERGE_TPM_UNIQUE fails in VERIFY_RUN_COMPLETENESS") {
+
+        setup {
+            def csv = file("$outputDir/se.csv")
+            csv.text = [
+                "sample,fastq_1,fastq_2,read_type,strandedness,md5_1,md5_2",
+                "SE_FWD,${projectDir}/tests/testdata/reads/se_fwd.fastq.gz,,single,forward,,"
+            ].join("\n") + "\n"
+            file("$outputDir/skip_merge.config").text = "process { withName: 'COUNTS_MERGE_TPM_UNIQUE' { ext.when = false } }\n"
+        }
+
+        options "-c $outputDir/skip_merge.config"
+
+        when {
+            params {
+                outdir        = "$outputDir"
+                input         = "$outputDir/se.csv"
+                fasta         = "${projectDir}/tests/testdata/genome/genome.fa"
+                gtf           = "${projectDir}/tests/testdata/genome/annotation.gtf"
+                gff           = null
+                skip_coverage = true
+                skip_multiqc  = true
+            }
+        }
+
+        then {
+            assert workflow.failed
+            assert workflow.trace.failed().any { it.name.contains('VERIFY_RUN_COMPLETENESS') }
+        }
+    }
+
+    test("Misconfigured BAMCOVERAGE_UNIQUE writing bedGraph instead of bigWig fails in VERIFY_RUN_COMPLETENESS") {
+
+        setup {
+            def csv = file("$outputDir/se.csv")
+            csv.text = [
+                "sample,fastq_1,fastq_2,read_type,strandedness,md5_1,md5_2",
+                "SE_FWD,${projectDir}/tests/testdata/reads/se_fwd.fastq.gz,,single,forward,,"
+            ].join("\n") + "\n"
+            file("$outputDir/bedgraph.config").text = "process { withName: 'BAMCOVERAGE_UNIQUE' { ext.args = '--binSize 10 --outFileFormat bedgraph' } }\n"
+        }
+
+        options "-c $outputDir/bedgraph.config"
+
+        when {
+            params {
+                outdir        = "$outputDir"
+                input         = "$outputDir/se.csv"
+                fasta         = "${projectDir}/tests/testdata/genome/genome.fa"
+                gtf           = "${projectDir}/tests/testdata/genome/annotation.gtf"
+                gff           = null
+                skip_coverage = false
+                skip_multiqc  = true
+            }
+        }
+
+        then {
+            assert workflow.failed
+            assert workflow.trace.failed().any { it.name.contains('VERIFY_RUN_COMPLETENESS') }
+        }
+    }
+}

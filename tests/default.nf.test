@@ -222,6 +222,7 @@ nextflow_pipeline {
                     assert path(ontAllBw.toString()).md5 != path(ontUniqBw.toString()).md5
                 },
                 { assert file("$outputDir/multiqc/multiqc_report.html").exists() },
+                { assert file("$outputDir/pipeline_info/run_inventory.tsv").size() > 0 },
                 { assert file("$outputDir/pipeline_info/tryprnaseq_software_mqc_versions.yml").exists() }
             )
         }

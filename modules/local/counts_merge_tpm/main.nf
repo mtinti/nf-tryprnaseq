@@ -9,7 +9,7 @@ process COUNTS_MERGE_TPM {
 
     input:
     val  prefix
-    path manifest
+    val  manifest_rows
     path count_files, stageAs: 'counts/*'
     path summary_files, stageAs: 'summaries/*'
     val  expected_samples
@@ -29,9 +29,12 @@ process COUNTS_MERGE_TPM {
     script:
     def fail_flag = fail_on_zero_counts ? '--fail-on-zero' : ''
     """
+    cat > manifest.tsv <<'ROWS'
+${manifest_rows.trim()}
+ROWS
     merge_counts_tpm.py \\
         --prefix "${prefix}" \\
-        --manifest "${manifest}" \\
+        --manifest manifest.tsv \\
         --counts-dir counts \\
         --summaries-dir summaries \\
         --expected-samples "${expected_samples}" \\

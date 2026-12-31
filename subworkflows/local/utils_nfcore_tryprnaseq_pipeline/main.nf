@@ -61,9 +61,6 @@ workflow PIPELINE_INITIALISATION {
     if (params.bowtie2_index) {
         validateBowtie2IndexDir(params.bowtie2_index)
     }
-    if (params.outdir && file("${params.outdir}/counts").exists()) {
-        log.warn("Output directory '${params.outdir}/counts' already exists. Use a fresh --outdir per distinct cohort (keeping -work-dir for -resume) so stale per-sample files from earlier runs are not left alongside new outputs.")
-    }
 
     //
     // Parse and strictly validate the entire samplesheet before launching any process

@@ -1,6 +1,6 @@
 process DOWNLOAD_FASTQ {
     tag "$meta.id"
-    label 'process_low'
+    label 'process_single'
 
     conda "conda-forge::curl=8.11.1"
     container "${ workflow.containerEngine in ['singularity', 'apptainer'] && !task.ext.singularity_pull_docker_container ?
@@ -9,7 +9,6 @@ process DOWNLOAD_FASTQ {
 
     input:
     tuple val(meta), val(urls)
-    val prefer_https_for_ena
 
     output:
     tuple val(meta), path("${prefix}*.fastq.gz"), emit: reads
@@ -20,15 +19,9 @@ process DOWNLOAD_FASTQ {
 
     script:
     prefix = task.ext.prefix ?: "${meta.id}"
-    def rewrite_url = { String u ->
-        if (prefer_https_for_ena && u.startsWith('ftp://ftp.sra.ebi.ac.uk/')) {
-            return 'https://' + u.substring('ftp://'.length())
-        }
-        return u
-    }
     def url_list = (urls instanceof List) ? urls : [ urls ]
     if (meta.single_end) {
-        def u1 = rewrite_url(url_list[0].toString())
+        def u1 = url_list[0].toString()
         """
         set -euo pipefail
         curl --fail --location --silent --show-error \\
@@ -39,8 +32,8 @@ process DOWNLOAD_FASTQ {
         mv "${prefix}.fastq.gz.part" "${prefix}.fastq.gz"
         """
     } else {
-        def u1 = rewrite_url(url_list[0].toString())
-        def u2 = rewrite_url(url_list[1].toString())
+        def u1 = url_list[0].toString()
+        def u2 = url_list[1].toString()
         """
         set -euo pipefail
         curl --fail --location --silent --show-error \\

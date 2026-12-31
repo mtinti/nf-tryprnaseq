@@ -39,7 +39,7 @@ nextflow_process {
             process {
                 """
                 input[0] = 'all'
-                input[1] = file("$outputDir/missing_sum/manifest.tsv")
+                input[1] = file("$outputDir/missing_sum/manifest.tsv").text
                 input[2] = [ file("$outputDir/missing_sum/A_all.featureCounts.tsv"), file("$outputDir/missing_sum/B_all.featureCounts.tsv") ]
                 input[3] = [ file("$outputDir/missing_sum/A_all.featureCounts.tsv.summary") ]
                 input[4] = 'A,B'
@@ -82,7 +82,7 @@ nextflow_process {
             process {
                 """
                 input[0] = 'all'
-                input[1] = file("$outputDir/missing_expected/manifest.tsv")
+                input[1] = file("$outputDir/missing_expected/manifest.tsv").text
                 input[2] = [ file("$outputDir/missing_expected/A_all.featureCounts.tsv") ]
                 input[3] = [ file("$outputDir/missing_expected/A_all.featureCounts.tsv.summary") ]
                 input[4] = 'A,B'
@@ -125,7 +125,7 @@ nextflow_process {
             process {
                 """
                 input[0] = 'all'
-                input[1] = file("$outputDir/multi_col/manifest.tsv")
+                input[1] = file("$outputDir/multi_col/manifest.tsv").text
                 input[2] = [ file("$outputDir/multi_col/A_all.featureCounts.tsv") ]
                 input[3] = [ file("$outputDir/multi_col/A_all.featureCounts.tsv.summary") ]
                 input[4] = 'A'
