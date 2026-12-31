@@ -52,15 +52,22 @@ LOG_DIR="${LOG_DIR:-${SLURM_SUBMIT_DIR}/logs/slurm}"
 [[ -x "$NEXTFLOW_BIN" ]] || fail "Nextflow executable not found: $NEXTFLOW_BIN"
 [[ -d "$SIF_CACHE" ]] || fail "SIF_CACHE directory not found: $SIF_CACHE (run scripts/pull_containers.sh first)"
 
-# Clear inherited login-shell conda vars while keeping Nextflow on PATH
+# Clear inherited login-shell conda vars while keeping Nextflow and cluster proxy on PATH/env
 unset CONDA_PREFIX CONDA_DEFAULT_ENV CONDA_EXE CONDA_PYTHON_EXE CONDA_SHLVL CONDA_PROMPT_MODIFIER PYTHONPATH || true
+if [[ -z "${https_proxy:-}" ]]; then
+    for f in /etc/profile.d/*proxy*.sh; do
+        # shellcheck disable=SC1090
+        [[ -r "$f" ]] && source "$f"
+    done
+fi
 export PATH="$(dirname "$NEXTFLOW_BIN"):$PATH"
 export NXF_HOME="$NXF_HOME_DIR"
 export NXF_SINGULARITY_CACHEDIR="$SIF_CACHE"
 export NXF_ANSI_LOG=false
 
 JOBTMP="$(realpath "$SCRATCH")/tryprnaseq_${SLURM_JOB_ID}"
-mkdir -p "$JOBTMP"/{work,launch,sing_tmp} "$LOG_DIR"
+mkdir -p "$JOBTMP"/{work,launch,sing_tmp,tmp} "$LOG_DIR"
+export TMPDIR="$JOBTMP/tmp"
 if [[ -d "$NXF_HOME_DIR" ]]; then
     cp -a "$NXF_HOME_DIR" "$JOBTMP/nxf_home"
     export NXF_HOME="$JOBTMP/nxf_home"

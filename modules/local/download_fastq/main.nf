@@ -25,40 +25,70 @@ process DOWNLOAD_FASTQ {
         local url="$1"
         local dest="$2"
         local part="${dest}.part"
-        local max_attempts=6
-        local attempt=1
+        local max_tries=8
+        local round=0
+        local waits=(30 60 120 240 480)
         local rc=0
-        while [ "$attempt" -le "$max_attempts" ]; do
-            local resume_flag="-C -"
-            if [ "$attempt" -ge 5 ]; then
-                rm -f "$part"
-                resume_flag=""
+        while true; do
+            local try=1
+            while [ "$try" -le "$max_tries" ]; do
+                local before=0
+                if [ -f "$part" ]; then
+                    before=$(wc -c < "$part" | tr -d ' ')
+                fi
+                set +e
+                local code
+                code=$(curl --fail --location --silent --show-error \\
+                    --connect-timeout 30 \\
+                    --speed-time 180 --speed-limit 20000 \\
+                    -C - \\
+                    -o "$part" \\
+                    -w '%{http_code}' \\
+                    "$url" 2>| "${part}.err")
+                rc=$?
+                set -e
+                local after=0
+                if [ -f "$part" ]; then
+                    after=$(wc -c < "$part" | tr -d ' ')
+                fi
+                if [ "$rc" -eq 0 ] || [ "$code" = "416" ]; then
+                    if [ -s "$part" ]; then
+                        rm -f "${part}.err"
+                        mv "$part" "$dest"
+                        return 0
+                    fi
+                fi
+                local err_snippet=""
+                if [ -f "${part}.err" ]; then
+                    err_snippet=$(head -c 200 "${part}.err" | tr '\\n' ' ')
+                fi
+                echo "WARNING: download round=$((round+1)) try=${try}/${max_tries} rc=${rc} http=${code} bytes=${before}->${after} (${err_snippet}) for ${url}" >&2
+                # Fail fast on HTTP 404 (missing URL)
+                if [ "$code" = "404" ]; then
+                    rm -f "$part" "${part}.err"
+                    echo "ERROR: HTTP 404 for ${url}" >&2
+                    return 1
+                fi
+                # If server rejects HTTP Range (33), drop partial file before retrying
+                if [ "$rc" -eq 33 ]; then
+                    rm -f "$part"
+                fi
+                # Reset backoff rounds whenever substantial progress (>1 MB) was made
+                if [ $(( after - before )) -gt 1048576 ]; then
+                    round=0
+                fi
+                sleep 5
+                try=$(( try + 1 ))
+            done
+            if [ "$round" -ge "${#waits[@]}" ]; then
+                rm -f "${part}.err"
+                echo "ERROR: failed to download ${url} after $((round+1)) rounds (last curl rc=${rc} http=${code})" >&2
+                return 1
             fi
-            set +e
-            curl --fail --location --silent --show-error \\
-                --connect-timeout 30 \\
-                --speed-time 60 --speed-limit 1024 \\
-                $resume_flag \\
-                -o "$part" \\
-                "$url"
-            rc=$?
-            set -e
-            if [ "$rc" -eq 0 ] && [ -s "$part" ]; then
-                mv "$part" "$dest"
-                return 0
-            fi
-            # If server rejects Range resume (33), drop partial file before retrying
-            if [ "$rc" -eq 33 ]; then
-                rm -f "$part"
-            fi
-            echo "WARNING: download attempt ${attempt}/${max_attempts} failed (curl rc=${rc}) for ${url}" >&2
-            if [ "$attempt" -lt "$max_attempts" ]; then
-                sleep $(( attempt * 10 ))
-            fi
-            attempt=$(( attempt + 1 ))
+            echo "WARNING: waiting ${waits[$round]}s before next download round for ${url}" >&2
+            sleep "${waits[$round]}"
+            round=$(( round + 1 ))
         done
-        echo "ERROR: failed to download ${url} after ${max_attempts} attempts (last curl rc=${rc})" >&2
-        return 1
     }
     '''
     if (meta.single_end) {
