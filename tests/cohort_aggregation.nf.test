@@ -164,12 +164,18 @@ nextflow_pipeline {
                     }
                 },
                 { assert file("$outputDir/aggregated/cohort_manifest.tsv").readLines().size() == 3 },
-                { assert file("$outputDir/aggregated/multiqc/multiqc_report.html").size() > 0 },
+                { assert file("$outputDir/aggregated/multiqc/paired/multiqc_report.html").size() > 0 },
+                { assert file("$outputDir/aggregated/multiqc/nanopore/multiqc_report.html").size() > 0 },
+                { assert !file("$outputDir/aggregated/multiqc/single/multiqc_report.html").exists() },
                 {
-                    def srcTxt = file("$outputDir/aggregated/multiqc/multiqc_data/multiqc_sources.txt").text
-                    assert srcTxt.contains("PE_MERGED_T1")
-                    assert srcTxt.contains("PE_MERGED_T2")
-                    assert srcTxt.contains("ONT_LONG")
+                    def pairedSrcFile = file("$outputDir/aggregated/multiqc/paired/multiqc_data/multiqc_sources.txt")
+                    if (!pairedSrcFile.exists()) pairedSrcFile = file("$outputDir/aggregated/multiqc/paired/multiqc_report_data/multiqc_sources.txt")
+                    def ontSrcFile = file("$outputDir/aggregated/multiqc/nanopore/multiqc_data/multiqc_sources.txt")
+                    if (!ontSrcFile.exists()) ontSrcFile = file("$outputDir/aggregated/multiqc/nanopore/multiqc_report_data/multiqc_sources.txt")
+                    def pairedSrc = pairedSrcFile.text
+                    def ontSrc    = ontSrcFile.text
+                    assert pairedSrc.contains("PE_MERGED_T1") && pairedSrc.contains("PE_MERGED_T2") && !pairedSrc.contains("ONT_LONG")
+                    assert ontSrc.contains("ONT_LONG") && !ontSrc.contains("PE_MERGED")
                 }
             )
         }

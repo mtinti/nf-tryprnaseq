@@ -83,7 +83,7 @@ sbatch --account=dducc --partition=dducc --qos=normal \
 ### Re-running failed tasks & aggregating the finished cohort
 Completed tasks write `per_sample/<SAMPLE>/.verified_ok` only after `verify_run_completeness.py` confirms all count matrices, BigWigs, CRAM MD5 digests, and 6-check CRAM status. Resubmitting an array skips verified samples in <1 s.
 
-Once all tasks finish, merge cohort matrices and build one cohort-wide MultiQC report:
+Once all tasks finish, merge cohort matrices and build separate MultiQC reports per read type (`multiqc/paired/`, `multiqc/single/`, `multiqc/nanopore/` — or pass `--multiqc-mode both` to also emit a combined report):
 
 ```bash
 MQC_IMG=$(ls "$PWD"/sif_cache/*multiqc*.img | head -n 1)
