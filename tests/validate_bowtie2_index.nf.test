@@ -28,6 +28,9 @@ nextflow_process {
         }
 
         when {
+            params {
+                outdir = "$outputDir"
+            }
             process {
                 """
                 input[0] = BOWTIE2_BUILD.out.index
@@ -68,6 +71,9 @@ nextflow_process {
         }
 
         when {
+            params {
+                outdir = "$outputDir"
+            }
             process {
                 """
                 input[0] = BOWTIE2_BUILD.out.index

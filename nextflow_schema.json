@@ -32,6 +32,11 @@
                     "type": "string",
                     "description": "MultiQC report title.",
                     "fa_icon": "fas fa-file-signature"
+                },
+                "prefer_https_for_ena": {
+                    "type": "boolean",
+                    "default": true,
+                    "description": "Automatically rewrite ftp://ftp.sra.ebi.ac.uk/ URLs to https://ftp.sra.ebi.ac.uk/ in DOWNLOAD_FASTQ (required on FTP-blocked HPC compute nodes)."
                 }
             }
         },
@@ -209,7 +214,7 @@
                 "publish_dir_mode": {
                     "type": "string",
                     "default": "copy",
-                    "enum": ["symlink", "rellink", "link", "copy", "copyNoFollow", "move"],
+                    "enum": ["symlink", "rellink", "link", "copy", "copyNoFollow"],
                     "hidden": true
                 },
                 "max_multiqc_email_size": {

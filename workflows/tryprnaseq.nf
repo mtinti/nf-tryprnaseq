@@ -5,6 +5,7 @@
 */
 include { GUNZIP as GUNZIP_FASTA                           } from '../modules/nf-core/gunzip/main'
 include { GUNZIP as GUNZIP_ANNOTATION                      } from '../modules/nf-core/gunzip/main'
+include { DOWNLOAD_FASTQ                                   } from '../modules/local/download_fastq/main'
 include { SRATOOLS_PREFETCH                                } from '../modules/nf-core/sratools/prefetch/main'
 include { SRATOOLS_FASTERQDUMP                             } from '../modules/nf-core/sratools/fasterqdump/main'
 include { CHECK_MD5                                        } from '../modules/local/check_md5/main'
@@ -38,6 +39,31 @@ include { methodsDescriptionText                           } from '../subworkflo
 
 /*
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    HELPERS
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+*/
+
+def verifyBranchCompleteness(String branch_name, ch_ids, ch_expected_samples) {
+    ch_ids
+        .toList()
+        .map { [ it ] }
+        .combine(ch_expected_samples.map { [ it ] })
+        .map { observed_raw, expected_list ->
+            def observed_sorted = observed_raw.collect { it.toString() }.sort()
+            def expected_sorted = expected_list.collect { it.toString() }.sort()
+            if (observed_sorted != expected_sorted) {
+                error(
+                    "Completeness check failed for '${branch_name}': " +
+                    "expected ${expected_sorted.size()} sample(s) ${expected_sorted}, " +
+                    "observed ${observed_sorted.size()} sample(s) ${observed_sorted}."
+                )
+            }
+            return true
+        }
+}
+
+/*
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
     RUN MAIN WORKFLOW
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 */
@@ -45,15 +71,23 @@ include { methodsDescriptionText                           } from '../subworkflo
 workflow TRYPRNASEQ {
 
     take:
-    ch_samplesheet // channel: [ val(meta), reads_or_sra_accession ]
+    ch_samplesheet // channel: [ val(meta), local_files_or_urls_or_sra_accession ]
 
     main:
 
     ch_versions      = Channel.empty()
     ch_multiqc_files = Channel.empty()
 
+    // Expected unique sample IDs derived once from the validated samplesheet
+    ch_expected_samples = ch_samplesheet
+        .map { meta, _payload -> meta.sample_id.toString() }
+        .unique()
+        .toList()
+        .map { it.sort() }
+    ch_expected_samples_csv = ch_expected_samples.map { it.join(',') }
+
     //
-    // 1. Reference genome & annotation preparation (supports plain and .gz inputs)
+    // 1. Reference genome & annotation preparation (reusable value channels; supports plain & .gz)
     //
     def fasta_raw = file(params.fasta, checkIfExists: true)
     if (fasta_raw.name.endsWith('.gz')) {
@@ -89,7 +123,7 @@ workflow TRYPRNASEQ {
         ch_gtf_raw = GFFREAD.out.gtf.map { _meta, gtf -> gtf }.first()
     }
 
-    // Fail-fast annotation check before alignment starts
+    // Fail-fast annotation check before trimming/alignment starts
     VALIDATE_GTF (
         ch_gtf_raw,
         params.feature_type,
@@ -99,12 +133,13 @@ workflow TRYPRNASEQ {
     ch_gtf       = ch_gtf_raw.combine(ch_gtf_ready).map { gtf, _ok -> gtf }.first()
 
     //
-    // 2. Input acquisition: SRA download vs direct local/HTTP/FTP staging + optional MD5 check
+    // 2. Input acquisition: SRA download vs throttled ENA/HTTP/FTP download vs local files + optional MD5
     //
     ch_samplesheet
         .branch { meta, payload ->
             sra    : meta.is_sra
-            direct : true
+            remote : meta.is_remote
+            local  : true
         }
         .set { ch_input_branched }
 
@@ -136,7 +171,20 @@ workflow TRYPRNASEQ {
             [ meta, sorted_reads ]
         }
 
-    ch_input_branched.direct
+    DOWNLOAD_FASTQ (
+        ch_input_branched.remote,
+        params.prefer_https_for_ena
+    )
+
+    ch_downloaded_reads = DOWNLOAD_FASTQ.out.reads
+        .map { meta, reads ->
+            def sorted_reads = (reads instanceof List) ? reads.sort { it.name } : [ reads ]
+            [ meta, sorted_reads ]
+        }
+
+    ch_direct_files = ch_input_branched.local.mix(ch_downloaded_reads)
+
+    ch_direct_files
         .branch { meta, reads ->
             has_md5 : meta.md5_1 || meta.md5_2
             no_md5  : true
@@ -151,7 +199,7 @@ workflow TRYPRNASEQ {
     )
 
     ch_verified_direct = ch_direct_branched.has_md5
-        .join(CHECK_MD5.out.verified)
+        .join(CHECK_MD5.out.verified, failOnMismatch: true, failOnDuplicate: true)
         .map { meta, reads, _verified -> [ meta, reads ] }
 
     ch_reads = ch_verified_direct
@@ -182,9 +230,9 @@ workflow TRYPRNASEQ {
             ch_bt2_index_raw.combine(ch_has_illumina).map { idx_meta, idx_dir, _n -> [ idx_meta, idx_dir ] },
             ch_fasta_fai
         )
-        ch_bt2_ready    = VALIDATE_BOWTIE2_INDEX.out.report.first()
-        ch_bt2_index    = ch_bt2_index_raw.combine(ch_bt2_ready).map { idx_meta, idx_dir, _ok -> [ idx_meta, idx_dir ] }.first()
-        ch_illumina_in  = ch_reads_by_tech.illumina
+        ch_bt2_ready   = VALIDATE_BOWTIE2_INDEX.out.report.first()
+        ch_bt2_index   = ch_bt2_index_raw.combine(ch_bt2_ready).map { idx_meta, idx_dir, _ok -> [ idx_meta, idx_dir ] }.first()
+        ch_illumina_in = ch_reads_by_tech.illumina
             .combine(ch_bt2_ready)
             .map { meta, reads, _ok -> [ meta, reads ] }
     } else {
@@ -231,25 +279,59 @@ workflow TRYPRNASEQ {
     )
 
     //
-    // 4. Merge technical replicate BAMs sharing the same sample_id (run_tag equivalent)
+    // 4. Single sample-assembly boundary: strictly pair each lane's aligned BAM + aligner FASTQs,
+    //    verify exact expected lane membership & order once, then merge technical replicates
     //
-    ch_aligned_bams = BOWTIE2_ALIGN.out.bam.mix(MINIMAP2_ALIGN.out.bam)
+    ch_illumina_lane_complete = ch_trimmed_reads
+        .join(BOWTIE2_ALIGN.out.bam, failOnMismatch: true, failOnDuplicate: true)
+        .map { meta, reads, bam -> [ meta, bam, (reads instanceof List ? reads : [ reads ]) ] }
 
-    ch_grouped_bams = ch_aligned_bams
-        .map { meta, bam ->
+    ch_nanopore_lane_complete = ch_reads_by_tech.nanopore
+        .join(MINIMAP2_ALIGN.out.bam, failOnMismatch: true, failOnDuplicate: true)
+        .map { meta, reads, bam -> [ meta, bam, (reads instanceof List ? reads : [ reads ]) ] }
+
+    ch_assembled_samples = ch_illumina_lane_complete
+        .mix(ch_nanopore_lane_complete)
+        .map { meta, bam, aligner_reads ->
             def sample_meta = [
-                id           : meta.sample_id,
-                read_type    : meta.read_type,
-                single_end   : meta.single_end,
-                strandedness : meta.strandedness
+                id             : meta.sample_id,
+                read_type      : meta.read_type,
+                single_end     : meta.single_end,
+                strandedness   : meta.strandedness,
+                mapq_unique    : meta.mapq_unique,
+                expected_lanes : meta.expected_lanes
             ]
-            [ groupKey(sample_meta, meta.n_runs), [ meta.lane_idx ?: 1, bam ] ]
+            [ groupKey(sample_meta, meta.n_runs), [ meta.lane_idx, meta.id.toString(), bam, aligner_reads ] ]
         }
         .groupTuple()
-        .map { key, lane_bams ->
-            def ordered_bams = lane_bams.sort { it[0] }.collect { it[1] }
-            [ key.getGroupTarget(), ordered_bams ]
+        .map { key, lane_records ->
+            def sample_meta  = key.getGroupTarget()
+            def ordered      = lane_records.sort { it[0] }
+            def actual_lanes = ordered.collect { it[1] }
+            if (actual_lanes != sample_meta.expected_lanes) {
+                error(
+                    "Lane assembly mismatch for sample '${sample_meta.id}': " +
+                    "expected lanes ${sample_meta.expected_lanes}, got ${actual_lanes}."
+                )
+            }
+            def bams = ordered.collect { it[2] }
+            def fq1  = ordered.collect { it[3][0] }
+            def fq2  = (sample_meta.read_type == 'paired') ? ordered.collect { it[3][1] } : []
+            def clean_meta = [
+                id           : sample_meta.id,
+                read_type    : sample_meta.read_type,
+                single_end   : sample_meta.single_end,
+                strandedness : sample_meta.strandedness,
+                mapq_unique  : sample_meta.mapq_unique
+            ]
+            [ clean_meta, bams, fq1, fq2 ]
         }
+
+    ch_sample_fastqs = ch_assembled_samples
+        .map { meta, _bams, fq1, fq2 -> [ meta.id, fq1, fq2 ] }
+
+    ch_grouped_bams = ch_assembled_samples
+        .map { meta, bams, _fq1, _fq2 -> [ meta, bams ] }
         .branch { meta, bams ->
             multi  : bams.size() > 1
             single : true
@@ -285,37 +367,27 @@ workflow TRYPRNASEQ {
 
     SAMTOOLS_INDEX ( ch_final_bam )
 
-    ch_bam_bai = ch_final_bam.join(SAMTOOLS_INDEX.out.index)
+    ch_bam_bai = ch_final_bam
+        .join(SAMTOOLS_INDEX.out.index, failOnMismatch: true, failOnDuplicate: true)
+
+    verifyBranchCompleteness('indexed_bam', ch_bam_bai.map { meta, _b, _i -> meta.id }, ch_expected_samples)
 
     //
-    // 5b. Unified final BAM+BAI export (--save_bam) & verified CRAM archive (--write_cram)
+    // 5b. Unified final BAM+BAI export (--save_bam) & full 6-check CRAM archive (--write_cram)
     //
     if (params.save_bam) {
         PUBLISH_FINAL_BAM ( ch_bam_bai )
+        verifyBranchCompleteness('save_bam', PUBLISH_FINAL_BAM.out.bam_bai.map { meta, _b, _i -> meta.id }, ch_expected_samples)
     }
 
     if (params.write_cram) {
-        ch_cram_fastqs = ch_trimmed_reads
-            .mix(ch_reads_by_tech.nanopore)
-            .map { meta, reads ->
-                def rlist = (reads instanceof List) ? reads : [ reads ]
-                [ groupKey(meta.sample_id, meta.n_runs), [ meta.lane_idx ?: 1, meta.read_type, rlist ] ]
-            }
-            .groupTuple()
-            .map { key, items ->
-                def ordered   = items.sort { it[0] }
-                def read_type = ordered[0][1]
-                def fq1       = ordered.collect { it[2][0] }
-                def fq2       = (read_type == 'paired') ? ordered.collect { it[2][1] } : []
-                [ key.getGroupTarget(), fq1, fq2 ]
-            }
-
         ch_cram_input = ch_bam_bai
             .map { meta, bam, bai -> [ meta.id, meta, bam, bai ] }
-            .join(ch_cram_fastqs)
+            .join(ch_sample_fastqs, failOnMismatch: true, failOnDuplicate: true)
             .map { _sid, meta, bam, bai, fq1, fq2 -> [ meta, bam, bai, fq1, fq2 ] }
 
         CRAM_ARCHIVE ( ch_cram_input, ch_fasta_fai )
+        verifyBranchCompleteness('write_cram', CRAM_ARCHIVE.out.report.map { meta, _r -> meta.id }, ch_expected_samples)
     }
 
     //
@@ -323,9 +395,11 @@ workflow TRYPRNASEQ {
     //
     SAMTOOLS_FLAGSTAT ( ch_bam_bai )
     ch_multiqc_files = ch_multiqc_files.mix(SAMTOOLS_FLAGSTAT.out.flagstat.map { it[1] })
+    verifyBranchCompleteness('samtools_flagstat', SAMTOOLS_FLAGSTAT.out.flagstat.map { meta, _f -> meta.id }, ch_expected_samples)
 
     SAMTOOLS_STATS ( ch_bam_bai, ch_fasta_fai )
     ch_multiqc_files = ch_multiqc_files.mix(SAMTOOLS_STATS.out.stats.map { it[1] })
+    verifyBranchCompleteness('samtools_stats', SAMTOOLS_STATS.out.stats.map { meta, _s -> meta.id }, ch_expected_samples)
 
     ch_fc_input = ch_bam_bai
         .combine(ch_gtf)
@@ -336,20 +410,42 @@ workflow TRYPRNASEQ {
     ch_multiqc_files = ch_multiqc_files.mix(FEATURECOUNTS_ALL.out.summary.map { it[1] })
 
     //
-    // 7. Cohort count / TPM / RPKM matrices + assignment QC (all & unique)
+    // 7. Manifest-driven cohort count / TPM / RPKM matrices + assignment QC (all & unique)
     //
+    ch_fc_all_paired = FEATURECOUNTS_ALL.out.counts
+        .join(FEATURECOUNTS_ALL.out.summary, failOnMismatch: true, failOnDuplicate: true)
+
+    ch_fc_all_manifest = ch_fc_all_paired
+        .map { meta, counts, summary -> "${meta.id}\t${counts.name}\t${summary.name}" }
+        .toList()
+        .map { rows -> (["sample_id\tcount_file\tsummary_file"] + rows.sort()).join('\n') + '\n' }
+        .collectFile(name: 'all_counts_manifest.tsv')
+
     COUNTS_MERGE_TPM_ALL (
         'all',
-        FEATURECOUNTS_ALL.out.counts.map { it[1] }.collect(),
-        FEATURECOUNTS_ALL.out.summary.map { it[1] }.collect(),
+        ch_fc_all_manifest,
+        ch_fc_all_paired.map { _meta, counts, _summary -> counts }.collect(),
+        ch_fc_all_paired.map { _meta, _counts, summary -> summary }.collect(),
+        ch_expected_samples_csv,
         params.fail_on_zero_counts,
         params.min_assigned_fraction
     )
 
+    ch_fc_uniq_paired = FEATURECOUNTS_UNIQUE.out.counts
+        .join(FEATURECOUNTS_UNIQUE.out.summary, failOnMismatch: true, failOnDuplicate: true)
+
+    ch_fc_uniq_manifest = ch_fc_uniq_paired
+        .map { meta, counts, summary -> "${meta.id}\t${counts.name}\t${summary.name}" }
+        .toList()
+        .map { rows -> (["sample_id\tcount_file\tsummary_file"] + rows.sort()).join('\n') + '\n' }
+        .collectFile(name: 'unique_counts_manifest.tsv')
+
     COUNTS_MERGE_TPM_UNIQUE (
         'unique',
-        FEATURECOUNTS_UNIQUE.out.counts.map { it[1] }.collect(),
-        FEATURECOUNTS_UNIQUE.out.summary.map { it[1] }.collect(),
+        ch_fc_uniq_manifest,
+        ch_fc_uniq_paired.map { _meta, counts, _summary -> counts }.collect(),
+        ch_fc_uniq_paired.map { _meta, _counts, summary -> summary }.collect(),
+        ch_expected_samples_csv,
         params.fail_on_zero_counts,
         params.min_assigned_fraction
     )
@@ -368,6 +464,7 @@ workflow TRYPRNASEQ {
             ch_fai_only,
             [ [], [] ]
         )
+        verifyBranchCompleteness('bamcoverage_all', BAMCOVERAGE_ALL.out.bigwig.map { meta, _bw -> meta.id }, ch_expected_samples)
 
         BAMCOVERAGE_UNIQUE (
             ch_bam_bai,
@@ -375,6 +472,7 @@ workflow TRYPRNASEQ {
             ch_fai_only,
             [ [], [] ]
         )
+        verifyBranchCompleteness('bamcoverage_unique', BAMCOVERAGE_UNIQUE.out.bigwig.map { meta, _bw -> meta.id }, ch_expected_samples)
     }
 
     //
@@ -462,5 +560,5 @@ workflow TRYPRNASEQ {
     counts_unique  = COUNTS_MERGE_TPM_UNIQUE.out.counts
     tpm_all        = COUNTS_MERGE_TPM_ALL.out.tpm
     tpm_unique     = COUNTS_MERGE_TPM_UNIQUE.out.tpm
-    versions       = ch_versions
+    versions       = ch_collated_versions
 }

@@ -5,6 +5,11 @@ nextflow_pipeline {
     tag "pipeline"
     tag "ci"
 
+    def parseMatrixHeaderSamples = { File tsv ->
+        def header = tsv.readLines().find { it.trim() }.split('\t')
+        return header[6..-1] as List
+    }
+
     def parseMatrix = { File tsv ->
         def lines = tsv.readLines().findAll { it.trim() }
         def header = lines[0].split('\t')
@@ -18,6 +23,22 @@ nextflow_pipeline {
             }
         }
         return result
+    }
+
+    def parseQcStatus = { File tsv ->
+        def lines = tsv.readLines().findAll { it.trim() && !it.startsWith('#') }
+        def statusMap = [:]
+        lines.drop(1).each { line ->
+            def cols = line.split('\t')
+            statusMap[cols[0]] = [
+                assigned_counts : cols[1].toDouble(),
+                summary_assigned: cols[2].toDouble(),
+                summary_total   : cols[3].toDouble(),
+                assigned_pct    : cols[4].toDouble(),
+                status          : cols[5]
+            ]
+        }
+        return statusMap
     }
 
     def assertFullCramCheckPass = { File checkTsv ->
@@ -50,17 +71,24 @@ nextflow_pipeline {
         then {
             assert workflow.success
 
+            def expectedSamples = ['ONT_LONG', 'PE_MERGED', 'PE_REV', 'SE_FWD']
             def allC = parseMatrix(file("$outputDir/counts/all_counts_matrix.tsv"))
             def uniC = parseMatrix(file("$outputDir/counts/unique_counts_matrix.tsv"))
             def tpm  = parseMatrix(file("$outputDir/counts/all_tpm_matrix.tsv"))
 
-            def expectedSamples = ['PE_REV', 'PE_MERGED', 'SE_FWD', 'ONT_LONG']
             def bamFiles = file("$outputDir/bam").listFiles().collect { it.name }.sort()
             def expectedBamFiles = expectedSamples.collectMany { [ "${it}.bam", "${it}.bam.bai" ] }.sort()
-            def allQcText = file("$outputDir/counts/all_assignment_qc_mqc.tsv").text
-            def uniQcText = file("$outputDir/counts/unique_assignment_qc_mqc.tsv").text
+            def allQc = parseQcStatus(file("$outputDir/counts/all_assignment_qc_mqc.tsv"))
+            def uniQc = parseQcStatus(file("$outputDir/counts/unique_assignment_qc_mqc.tsv"))
 
             assertAll(
+                // 0) Exact sample headers in all 6 output matrices
+                {
+                    ['all_counts', 'all_tpm', 'all_rpkm', 'unique_counts', 'unique_tpm', 'unique_rpkm'].each { m ->
+                        assert parseMatrixHeaderSamples(file("$outputDir/counts/${m}_matrix.tsv")) == expectedSamples
+                    }
+                },
+
                 // 1) PE_REV
                 { assert allC['PE_REV']['gene1'] == 10 },
                 { assert allC['PE_REV']['gene2'] == 8 },
@@ -107,11 +135,15 @@ nextflow_pipeline {
                     }
                 },
 
-                // 6) Assignment QC tables report PASS for all 4 synthetic samples
+                // 6) Per-row assignment QC status is PASS for every expected sample
                 {
+                    assert allQc.keySet().sort() == expectedSamples
+                    assert uniQc.keySet().sort() == expectedSamples
                     expectedSamples.each { s ->
-                        assert allQcText.contains("${s}\t") && allQcText.contains("\tPASS")
-                        assert uniQcText.contains("${s}\t") && uniQcText.contains("\tPASS")
+                        assert allQc[s].status == 'PASS'
+                        assert uniQc[s].status == 'PASS'
+                        assert allQc[s].summary_total > 0
+                        assert uniQc[s].summary_total > 0
                     }
                 },
 
@@ -236,7 +268,7 @@ nextflow_pipeline {
         then {
             assert workflow.success
             def allC = parseMatrix(file("$outputDir/counts/all_counts_matrix.tsv"))
-            def expectedSamples = ['PE_REV', 'PE_MERGED', 'SE_FWD', 'ONT_LONG']
+            def expectedSamples = ['ONT_LONG', 'PE_MERGED', 'PE_REV', 'SE_FWD']
             def bamFiles = file("$outputDir/bam").listFiles().collect { it.name }.sort()
             def expectedBamFiles = expectedSamples.collectMany { [ "${it}.bam", "${it}.bam.bai" ] }.sort()
 
@@ -250,12 +282,54 @@ nextflow_pipeline {
         }
     }
 
+    test("Two independent multi-lane merged samples assemble without crosstalk") {
+
+        setup {
+            def tmpDir = file("$outputDir/two_merged")
+            tmpDir.mkdirs()
+            def csv = file("$tmpDir/two_merged.csv")
+            csv.text = [
+                "sample,fastq_1,fastq_2,read_type,strandedness,md5_1,md5_2",
+                "MERGE_B,${projectDir}/tests/testdata/reads/pe_lane1_R1.fastq.gz,${projectDir}/tests/testdata/reads/pe_lane1_R2.fastq.gz,paired,reverse,,",
+                "MERGE_A,${projectDir}/tests/testdata/reads/pe_lane2_R1.fastq.gz,${projectDir}/tests/testdata/reads/pe_lane2_R2.fastq.gz,paired,reverse,,",
+                "MERGE_B,${projectDir}/tests/testdata/reads/pe_lane2_R1.fastq.gz,${projectDir}/tests/testdata/reads/pe_lane2_R2.fastq.gz,paired,reverse,,",
+                "MERGE_A,${projectDir}/tests/testdata/reads/pe_lane1_R1.fastq.gz,${projectDir}/tests/testdata/reads/pe_lane1_R2.fastq.gz,paired,reverse,,"
+            ].join("\n") + "\n"
+        }
+
+        when {
+            params {
+                outdir        = "$outputDir"
+                input         = "$outputDir/two_merged/two_merged.csv"
+                fasta         = "${projectDir}/tests/testdata/genome/genome.fa"
+                gtf           = "${projectDir}/tests/testdata/genome/annotation.gtf"
+                gff           = null
+                write_cram    = true
+                skip_coverage = true
+                skip_multiqc  = true
+            }
+        }
+
+        then {
+            assert workflow.success
+            def allC = parseMatrix(file("$outputDir/counts/all_counts_matrix.tsv"))
+            assertAll(
+                { assert parseMatrixHeaderSamples(file("$outputDir/counts/all_counts_matrix.tsv")) == ['MERGE_A', 'MERGE_B'] },
+                { assert allC['MERGE_A']['gene1'] == 20 },
+                { assert allC['MERGE_B']['gene1'] == 20 },
+                { assert allC['MERGE_A']['gene4_rev'] == 24 },
+                { assert allC['MERGE_B']['gene4_rev'] == 24 },
+                { assertFullCramCheckPass(file("$outputDir/cram/MERGE_A.cram_check.tsv")) },
+                { assertFullCramCheckPass(file("$outputDir/cram/MERGE_B.cram_check.tsv")) }
+            )
+        }
+    }
+
     test("Zero-count sample preserves cohort matrices by default and flags ZERO_COUNTS; literal sample 'input' exports BAM+CRAM") {
 
         setup {
             def tmpDir = file("$outputDir/mixed_inputs")
             tmpDir.mkdirs()
-            // Build a 4-read unmapped synthetic FASTQ (poly-A/C pattern absent from test genome)
             def fq = file("$tmpDir/unmapped.fastq")
             def seq = "ACGTACGTAC" * 7 + "ACGTA"
             def qual = "I" * 75
@@ -286,25 +360,24 @@ nextflow_pipeline {
 
         then {
             assert workflow.success
-            def allC = parseMatrix(file("$outputDir/counts/all_counts_matrix.tsv"))
-            def qc   = file("$outputDir/counts/all_assignment_qc_mqc.tsv").text
+            def allC  = parseMatrix(file("$outputDir/counts/all_counts_matrix.tsv"))
+            def allQc = parseQcStatus(file("$outputDir/counts/all_assignment_qc_mqc.tsv"))
 
             assertAll(
-                // Good sample literally named 'input' succeeds with exact counts, BAM+BAI, and verified CRAM
+                { assert parseMatrixHeaderSamples(file("$outputDir/counts/all_counts_matrix.tsv")) == ['ZERO_S', 'input'] },
                 { assert allC['input']['gene1'] == 10 },
                 { assert allC['input']['gene4_rev'] == 12 },
                 { assert file("$outputDir/bam/input.bam").size() > 0 },
                 { assert file("$outputDir/bam/input.bam.bai").size() > 0 },
                 { assertFullCramCheckPass(file("$outputDir/cram/input.cram_check.tsv")) },
-                // Zero-count sample does not wipe cohort matrices and is flagged ZERO_COUNTS
                 { assert allC['ZERO_S']['gene1'] == 0 },
-                { assert qc.contains("ZERO_S\t0\t") && qc.contains("\tZERO_COUNTS") },
-                { assert qc.contains("input\t") && qc.contains("\tPASS") }
+                { assert allQc['ZERO_S'].status == 'ZERO_COUNTS' && allQc['ZERO_S'].assigned_counts == 0 },
+                { assert allQc['input'].status == 'PASS' && allQc['input'].assigned_counts > 0 }
             )
         }
     }
 
-    test("Strict zero-count mode (--fail_on_zero_counts true) fails when a sample has 0 assigned reads") {
+    test("Strict zero-count mode (--fail_on_zero_counts true) fails in COUNTS_MERGE_TPM on zero-count sample") {
 
         setup {
             def tmpDir = file("$outputDir/strict_zero")
@@ -337,6 +410,7 @@ nextflow_pipeline {
 
         then {
             assert workflow.failed
+            assert workflow.trace.failed().any { it.name.contains('COUNTS_MERGE_TPM') }
         }
     }
 
@@ -364,6 +438,7 @@ nextflow_pipeline {
         then {
             assert workflow.failed
             assert workflow.stdout.join("\n").contains("duplicate input")
+            assert workflow.trace.tasks().isEmpty()
         }
     }
 
@@ -386,6 +461,72 @@ nextflow_pipeline {
 
         then {
             assert workflow.failed
+            assert workflow.trace.tasks().isEmpty()
+        }
+    }
+
+    test("Negative check: leading-dot sample ID (.C) is rejected before any task starts") {
+
+        setup {
+            def csv = file("$outputDir/dot_sample.csv")
+            csv.text = [
+                "sample,fastq_1,fastq_2,read_type,strandedness,md5_1,md5_2",
+                ".C,${projectDir}/tests/testdata/reads/se_fwd.fastq.gz,,single,forward,,"
+            ].join("\n") + "\n"
+        }
+
+        when {
+            params {
+                outdir = "$outputDir"
+                input  = "$outputDir/dot_sample.csv"
+                fasta  = "${projectDir}/tests/testdata/genome/genome.fa"
+                gtf    = "${projectDir}/tests/testdata/genome/annotation.gtf"
+                gff    = null
+            }
+        }
+
+        then {
+            assert workflow.failed
+            assert workflow.trace.tasks().isEmpty()
+        }
+    }
+
+    test("Negative check: publish_dir_mode 'move' is rejected before any task starts") {
+
+        when {
+            params {
+                outdir           = "$outputDir"
+                input            = "${projectDir}/tests/testdata/samplesheet_test.csv"
+                fasta            = "${projectDir}/tests/testdata/genome/genome.fa"
+                gtf              = "${projectDir}/tests/testdata/genome/annotation.gtf"
+                gff              = null
+                publish_dir_mode = 'move'
+            }
+        }
+
+        then {
+            assert workflow.failed
+            assert workflow.trace.tasks().isEmpty()
+        }
+    }
+
+    test("Negative check: contradictory --remove_duplicates true with --skip_markduplicates true is rejected") {
+
+        when {
+            params {
+                outdir              = "$outputDir"
+                input               = "${projectDir}/tests/testdata/samplesheet_test.csv"
+                fasta               = "${projectDir}/tests/testdata/genome/genome.fa"
+                gtf                 = "${projectDir}/tests/testdata/genome/annotation.gtf"
+                gff                 = null
+                remove_duplicates   = true
+                skip_markduplicates = true
+            }
+        }
+
+        then {
+            assert workflow.failed
+            assert workflow.stdout.join("\n").contains("--skip_markduplicates")
             assert workflow.trace.tasks().isEmpty()
         }
     }
@@ -474,7 +615,7 @@ nextflow_pipeline {
         }
     }
 
-    test("Negative check: invalid --feature_type fails fast in VALIDATE_GTF before alignment") {
+    test("Negative check: invalid --feature_type fails fast in VALIDATE_GTF before trimming or alignment") {
 
         when {
             params {
@@ -489,7 +630,10 @@ nextflow_pipeline {
 
         then {
             assert workflow.failed
-            assert workflow.trace.tasks().findAll { it.name.contains('BOWTIE2_ALIGN') }.isEmpty()
+            assert workflow.trace.failed().any { it.name.contains('VALIDATE_GTF') }
+            assert workflow.trace.tasks().findAll {
+                it.name.contains('FASTP') || it.name.contains('BOWTIE2_ALIGN') || it.name.contains('MINIMAP2_ALIGN')
+            }.isEmpty()
         }
     }
 }

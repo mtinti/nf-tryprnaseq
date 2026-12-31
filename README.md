@@ -16,7 +16,7 @@
 
 ## Pipeline Summary
 
-1. **Input acquisition & validation**: Local, HTTP/HTTPS/FTP, or NCBI SRA (`sratools/prefetch` + `sratools/fasterqdump`) with optional MD5 verification (`CHECK_MD5`) and strict samplesheet schema checks.
+1. **Input acquisition & validation**: Local files, throttled ENA/HTTP/FTP downloads (`DOWNLOAD_FASTQ` via `curl` with retries, `maxForks`, and automatic `ftp://ftp.sra.ebi.ac.uk/` → `https://` rewrite via `--prefer_https_for_ena`), or NCBI/ENA accessions (`sratools/prefetch` + `sratools/fasterqdump` for Illumina and Nanopore), followed by optional `CHECK_MD5` and strict samplesheet schema checks.
 2. **Reference preparation**: Automatic `.gz` decompression (`gunzip`), GFF3→GTF conversion (`gffread -T`), fail-fast annotation validation (`VALIDATE_GTF`), FASTA indexing (`samtools faidx`), and Bowtie2 index building (`bowtie2/build`, skipped on ONT-only runs or when `--bowtie2_index` is supplied).
 3. **Read QC & alignment**: `fastp` trimming + genomic `Bowtie2` (`--very-sensitive-local` by default, or configurable via `--bowtie2_args`) for Illumina; direct `minimap2` alignment (`-x map-ont`, configurable) for Nanopore.
 4. **Technical replicate merging, deduplication & archival**: Multi-lane BAM merging (`samtools merge`), duplicate marking/removal (`Picard MarkDuplicates` for Illumina), BAM indexing (`samtools index`), optional unified BAM/BAI export (`--save_bam`), and optional verified CRAM archival (`--write_cram`).

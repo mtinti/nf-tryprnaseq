@@ -1,11 +1,11 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 1020" width="1440" height="1020">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1460 1020" width="1460" height="1020">
   <defs>
     <style>
       .title        { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; font-size: 36px; font-weight: 800; fill: #F0F6FC; }
       .subtitle     { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; font-size: 17.5px; font-weight: 500; fill: #9CA3AF; }
       .stage        { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; font-size: 14.5px; font-weight: 800; letter-spacing: 0.9px; fill: #9CA3AF; }
-      .st-label     { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; font-size: 17.5px; font-weight: 700; fill: #F0F6FC; paint-order: stroke; stroke: #11161D; stroke-width: 5.5px; stroke-linejoin: round; }
-      .st-sub       { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; font-size: 14px; font-weight: 500; fill: #A5B4C6; paint-order: stroke; stroke: #11161D; stroke-width: 4.5px; stroke-linejoin: round; }
+      .st-label     { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; font-size: 17px; font-weight: 700; fill: #F0F6FC; paint-order: stroke; stroke: #11161D; stroke-width: 5.5px; stroke-linejoin: round; }
+      .st-sub       { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; font-size: 13.5px; font-weight: 500; fill: #A5B4C6; paint-order: stroke; stroke: #11161D; stroke-width: 4.5px; stroke-linejoin: round; }
       .badge-txt    { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; font-size: 15.8px; font-weight: 800; }
       .legend-txt   { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; font-size: 16.5px; font-weight: 600; fill: #F0F6FC; }
       .line         { fill: none; stroke-width: 10.5; stroke-linecap: round; stroke-linejoin: round; }
@@ -30,25 +30,25 @@
   </defs>
 
   <!-- Background -->
-  <rect width="1440" height="1020" rx="20" fill="#0D1117"/>
+  <rect width="1460" height="1020" rx="20" fill="#0D1117"/>
 
   <!-- Header -->
   <text x="26" y="48" class="title">mtinti/tryprnaseq</text>
-  <text x="26" y="78" class="subtitle">Kinetoplastid &amp; intronless-genome RNA-seq · Nextflow DSL2 + nf-core/modules · Bowtie2, Nanopore minimap2, dual all/unique</text>
+  <text x="26" y="78" class="subtitle">Kinetoplastid &amp; intronless-genome RNA-seq · Nextflow DSL2 + nf-core/modules · ENA/SRA, Bowtie2, Nanopore minimap2, dual all/unique</text>
 
   <!-- Stage Columns -->
   <g>
-    <rect x="24"   y="100" width="340" height="776" rx="14" fill="#161B22" stroke="#30363D" stroke-width="1.2"/>
-    <rect x="376"  y="100" width="298" height="776" rx="14" fill="#11161D" stroke="#30363D" stroke-width="1.2"/>
-    <rect x="686"  y="100" width="174" height="776" rx="14" fill="#161B22" stroke="#30363D" stroke-width="1.2"/>
-    <rect x="872"  y="100" width="328" height="776" rx="14" fill="#11161D" stroke="#30363D" stroke-width="1.2"/>
-    <rect x="1212" y="100" width="208" height="776" rx="14" fill="#161B22" stroke="#30363D" stroke-width="1.2"/>
+    <rect x="24"   y="100" width="356" height="776" rx="14" fill="#161B22" stroke="#30363D" stroke-width="1.2"/>
+    <rect x="392"  y="100" width="298" height="776" rx="14" fill="#11161D" stroke="#30363D" stroke-width="1.2"/>
+    <rect x="702"  y="100" width="174" height="776" rx="14" fill="#161B22" stroke="#30363D" stroke-width="1.2"/>
+    <rect x="888"  y="100" width="328" height="776" rx="14" fill="#11161D" stroke="#30363D" stroke-width="1.2"/>
+    <rect x="1228" y="100" width="208" height="776" rx="14" fill="#161B22" stroke="#30363D" stroke-width="1.2"/>
 
-    <text x="194"  y="128" text-anchor="middle" class="stage">1. INPUT &amp; REF PREP</text>
-    <text x="525"  y="128" text-anchor="middle" class="stage">2. QC, ALIGN &amp; MERGE</text>
-    <text x="773"  y="128" text-anchor="middle" class="stage">3. DEDUP &amp; INDEX</text>
-    <text x="1036" y="128" text-anchor="middle" class="stage">4. QUANT, COV &amp; QC</text>
-    <text x="1316" y="128" text-anchor="middle" class="stage">5. OUTPUTS</text>
+    <text x="202"  y="128" text-anchor="middle" class="stage">1. INPUT &amp; REF PREP</text>
+    <text x="541"  y="128" text-anchor="middle" class="stage">2. QC, ALIGN &amp; MERGE</text>
+    <text x="789"  y="128" text-anchor="middle" class="stage">3. DEDUP &amp; INDEX</text>
+    <text x="1052" y="128" text-anchor="middle" class="stage">4. QUANT, COV &amp; QC</text>
+    <text x="1332" y="128" text-anchor="middle" class="stage">5. OUTPUTS</text>
   </g>
 
   <!-- ====================================================================== -->
@@ -56,45 +56,47 @@
   <!-- ====================================================================== -->
 
   <!-- REFERENCE PREP LINE (Blue) along bottom y=774; feeds aligners & featureCounts -->
-  <path class="line" stroke="#60A5FA" d="M 92 774 H 468"/>
-  <path class="flow-overlay flow-slow" d="M 92 774 H 468"/>
-  <path class="line-dash" stroke="#60A5FA" d="M 468 774 H 474 Q 486 774 486 762 V 344 Q 486 330 500 330 H 548"/>
-  <path class="line-dash" stroke="#60A5FA" d="M 468 774 H 474 Q 486 774 486 762 V 602 Q 486 588 500 588 H 558"/>
-  <path class="line-dash" stroke="#60A5FA" d="M 474 774 H 856 Q 870 774 870 788 V 846 Q 870 860 884 860 H 1180 Q 1192 860 1192 848 V 252 Q 1192 240 1180 240"/>
+  <path class="line" stroke="#60A5FA" d="M 90 774 H 478"/>
+  <path class="flow-overlay flow-slow" d="M 90 774 H 478"/>
+  <path class="line-dash" stroke="#60A5FA" d="M 478 774 H 484 Q 496 774 496 762 V 344 Q 496 330 510 330 H 560"/>
+  <path class="line-dash" stroke="#60A5FA" d="M 478 774 H 484 Q 496 774 496 762 V 602 Q 496 588 510 588 H 570"/>
+  <path class="line-dash" stroke="#60A5FA" d="M 484 774 H 872 Q 886 774 886 788 V 846 Q 886 860 900 860 H 1196 Q 1208 860 1208 848 V 252 Q 1208 240 1196 240"/>
 
-  <!-- MULTIQC METRICS COLLECTOR (Cyan dashed overhead rail y=154 -> right gutter x=1204) -->
-  <path class="line-dash" stroke="#22D3EE" d="M 426 330 V 166 Q 426 154 440 154 H 1194 Q 1204 154 1204 166 V 782 Q 1204 794 1212 794 H 1218"/>
-  <path class="line-dash" stroke="#22D3EE" d="M 548 330 V 154"/>
-  <path class="line-dash" stroke="#22D3EE" d="M 802 376 V 154"/>
-  <path class="line-dash" stroke="#22D3EE" d="M 1068 240 V 154"/>
+  <!-- MULTIQC METRICS COLLECTOR (Cyan dashed overhead rail y=154 -> right gutter x=1220) -->
+  <path class="line-dash" stroke="#22D3EE" d="M 438 330 V 166 Q 438 154 452 154 H 1210 Q 1220 154 1220 166 V 782 Q 1220 794 1228 794 H 1236"/>
+  <path class="line-dash" stroke="#22D3EE" d="M 560 330 V 154"/>
+  <path class="line-dash" stroke="#22D3EE" d="M 818 376 V 154"/>
+  <path class="line-dash" stroke="#22D3EE" d="M 1084 240 V 154"/>
 
-  <!-- SRA LINE (Amber) y=224 -> merges cleanly into Illumina (y=330) -->
-  <path class="line" stroke="#F59E0B" d="M 82 224 H 336 Q 356 224 356 244 V 310 Q 356 330 376 330 H 426"/>
-  <path class="flow-overlay flow-fast" d="M 82 224 H 336 Q 356 224 356 244 V 310 Q 356 330 376 330 H 426"/>
+  <!-- SRA / ENA ACCESSION LINE (Amber) y=224 -> feeds Illumina (y=330) & Nanopore (y=588) -->
+  <path class="line" stroke="#F59E0B" d="M 372 310 V 568 Q 372 588 392 588 H 570"/>
+  <path class="flow-overlay flow-fast" d="M 372 310 V 568 Q 372 588 392 588 H 570"/>
+  <path class="line" stroke="#F59E0B" d="M 84 224 H 352 Q 372 224 372 244 V 310 Q 372 330 392 330 H 438"/>
+  <path class="flow-overlay flow-fast" d="M 84 224 H 352 Q 372 224 372 244 V 310 Q 372 330 392 330 H 438"/>
 
   <!-- ILLUMINA PE/SE LINE (Green) y=330 -> merge -> Picard -> Index -->
-  <path class="line" stroke="#22C55E" d="M 94 330 H 572 Q 590 330 600 354 L 618 432 Q 624 456 644 456 H 684 Q 702 456 714 432 L 728 396 Q 738 376 756 376 H 794 Q 812 376 820 398 L 832 436 Q 838 456 854 456"/>
-  <path class="flow-overlay flow-med" d="M 94 330 H 572 Q 590 330 600 354 L 618 432 Q 624 456 644 456 H 684 Q 702 456 714 432 L 728 396 Q 738 376 756 376 H 794 Q 812 376 820 398 L 832 436 Q 838 456 854 456"/>
+  <path class="line" stroke="#22C55E" d="M 88 330 H 584 Q 602 330 612 354 L 630 432 Q 636 456 656 456 H 700 Q 718 456 730 432 L 744 396 Q 754 376 772 376 H 810 Q 828 376 836 398 L 848 436 Q 854 456 870 456"/>
+  <path class="flow-overlay flow-med" d="M 88 330 H 584 Q 602 330 612 354 L 630 432 Q 636 456 656 456 H 700 Q 718 456 730 432 L 744 396 Q 754 376 772 376 H 810 Q 828 376 836 398 L 848 436 Q 854 456 870 456"/>
 
   <!-- NANOPORE ONT LINE (Purple) y=588 -> merge -> bypass Picard -> Index -->
-  <path class="line" stroke="#A78BFA" d="M 94 588 H 572 Q 590 588 600 564 L 618 506 Q 624 488 644 488 H 854"/>
-  <path class="flow-overlay flow-med" d="M 94 588 H 572 Q 590 588 600 564 L 618 506 Q 624 488 644 488 H 854"/>
+  <path class="line" stroke="#A78BFA" d="M 88 588 H 584 Q 602 588 612 564 L 630 506 Q 636 488 656 488 H 870"/>
+  <path class="flow-overlay flow-med" d="M 88 588 H 584 Q 602 588 612 564 L 630 506 Q 636 488 656 488 H 870"/>
 
-  <!-- QUANTIFICATION & COVERAGE LINE (Rose) from Index (848, 456) -->
-  <path class="line" stroke="#FB7185" d="M 854 456 H 886 Q 904 456 904 438 V 258 Q 904 240 922 240 H 1220"/>
-  <path class="flow-overlay flow-med" d="M 854 456 H 886 Q 904 456 904 438 V 258 Q 904 240 922 240 H 1220"/>
-  <path class="line" stroke="#FB7185" d="M 904 342 H 1068 Q 1086 342 1086 324 V 258 Q 1086 240 1104 240"/>
-  <path class="flow-overlay flow-med" d="M 904 342 H 1068 Q 1086 342 1086 324 V 258 Q 1086 240 1104 240"/>
-  <path class="line" stroke="#FB7185" d="M 854 456 H 1220"/>
-  <path class="flow-overlay flow-med" d="M 854 456 H 1220"/>
-  <path class="line" stroke="#FB7185" d="M 904 456 V 556 Q 904 574 922 574 H 1134 Q 1152 574 1152 556 V 474 Q 1152 456 1170 456"/>
-  <path class="flow-overlay flow-med" d="M 904 456 V 556 Q 904 574 922 574 H 1134 Q 1152 574 1152 556 V 474 Q 1152 456 1170 456"/>
+  <!-- QUANTIFICATION & COVERAGE LINE (Rose) from Index (856, 456) -->
+  <path class="line" stroke="#FB7185" d="M 870 456 H 902 Q 920 456 920 438 V 258 Q 920 240 938 240 H 1236"/>
+  <path class="flow-overlay flow-med" d="M 870 456 H 902 Q 920 456 920 438 V 258 Q 920 240 938 240 H 1236"/>
+  <path class="line" stroke="#FB7185" d="M 920 342 H 1084 Q 1102 342 1102 324 V 258 Q 1102 240 1120 240"/>
+  <path class="flow-overlay flow-med" d="M 920 342 H 1084 Q 1102 342 1102 324 V 258 Q 1102 240 1120 240"/>
+  <path class="line" stroke="#FB7185" d="M 870 456 H 1236"/>
+  <path class="flow-overlay flow-med" d="M 870 456 H 1236"/>
+  <path class="line" stroke="#FB7185" d="M 920 456 V 556 Q 920 574 938 574 H 1150 Q 1168 574 1168 556 V 474 Q 1168 456 1186 456"/>
+  <path class="flow-overlay flow-med" d="M 920 456 V 556 Q 920 574 938 574 H 1150 Q 1168 574 1168 556 V 474 Q 1168 456 1186 456"/>
 
-  <!-- QC & ARCHIVAL LINE (Cyan) from Index (848, 488) -->
-  <path class="line" stroke="#22D3EE" d="M 854 488 H 886 Q 904 488 904 506 V 666 Q 904 684 922 684 H 1220"/>
-  <path class="flow-overlay flow-med" d="M 854 488 H 886 Q 904 488 904 506 V 666 Q 904 684 922 684 H 1220"/>
-  <path class="line" stroke="#22D3EE" d="M 904 666 V 776 Q 904 794 922 794 H 1220"/>
-  <path class="flow-overlay flow-med" d="M 904 666 V 776 Q 904 794 922 794 H 1220"/>
+  <!-- QC & ARCHIVAL LINE (Cyan) from Index (856, 488) -->
+  <path class="line" stroke="#22D3EE" d="M 870 488 H 902 Q 920 488 920 506 V 666 Q 920 684 938 684 H 1236"/>
+  <path class="flow-overlay flow-med" d="M 870 488 H 902 Q 920 488 920 506 V 666 Q 920 684 938 684 H 1236"/>
+  <path class="line" stroke="#22D3EE" d="M 920 666 V 776 Q 920 794 938 794 H 1236"/>
+  <path class="flow-overlay flow-med" d="M 920 666 V 776 Q 920 794 938 794 H 1236"/>
 
   <!-- ====================================================================== -->
   <!-- ANIMATED DATA PACKETS (SMIL animateMotion, pure SVG, zero JS)          -->
@@ -104,109 +106,109 @@
       <circle r="12.4" fill="#F59E0B" opacity="0.36"/>
       <circle r="6.2" fill="#FFFFFF" stroke="#F59E0B" stroke-width="3.2"/>
       <animate attributeName="opacity" values="0;1;1;0" keyTimes="0;0.05;0.95;1" dur="4.4s" begin="-0.4s" repeatCount="indefinite"/>
-      <animateMotion dur="4.4s" begin="-0.4s" repeatCount="indefinite" calcMode="linear" path="M 82 224 H 336 Q 356 224 356 244 V 310 Q 356 330 376 330 H 426"/>
+      <animateMotion dur="4.4s" begin="-0.4s" repeatCount="indefinite" calcMode="linear" path="M 84 224 H 352 Q 372 224 372 244 V 310 Q 372 330 392 330 H 438"/>
     </g>
     <g class="data-packet" opacity="0">
       <circle r="12.4" fill="#F59E0B" opacity="0.36"/>
       <circle r="6.2" fill="#FFFFFF" stroke="#F59E0B" stroke-width="3.2"/>
-      <animate attributeName="opacity" values="0;1;1;0" keyTimes="0;0.05;0.95;1" dur="4.4s" begin="-2.6s" repeatCount="indefinite"/>
-      <animateMotion dur="4.4s" begin="-2.6s" repeatCount="indefinite" calcMode="linear" path="M 82 224 H 336 Q 356 224 356 244 V 310 Q 356 330 376 330 H 426"/>
+      <animate attributeName="opacity" values="0;1;1;0" keyTimes="0;0.05;0.95;1" dur="5.8s" begin="-2.7s" repeatCount="indefinite"/>
+      <animateMotion dur="5.8s" begin="-2.7s" repeatCount="indefinite" calcMode="linear" path="M 84 224 H 352 Q 372 224 372 244 V 568 Q 372 588 392 588 H 570"/>
     </g>
     <g class="data-packet" opacity="0">
       <circle r="12.4" fill="#22C55E" opacity="0.36"/>
       <circle r="6.2" fill="#FFFFFF" stroke="#22C55E" stroke-width="3.2"/>
       <animate attributeName="opacity" values="0;1;1;0" keyTimes="0;0.05;0.95;1" dur="6.4s" begin="-0.8s" repeatCount="indefinite"/>
-      <animateMotion dur="6.4s" begin="-0.8s" repeatCount="indefinite" calcMode="linear" path="M 94 330 H 572 Q 590 330 600 354 L 618 432 Q 624 456 644 456 H 684 Q 702 456 714 432 L 728 396 Q 738 376 756 376 H 794 Q 812 376 820 398 L 832 436 Q 838 456 854 456"/>
+      <animateMotion dur="6.4s" begin="-0.8s" repeatCount="indefinite" calcMode="linear" path="M 88 330 H 584 Q 602 330 612 354 L 630 432 Q 636 456 656 456 H 700 Q 718 456 730 432 L 744 396 Q 754 376 772 376 H 810 Q 828 376 836 398 L 848 436 Q 854 456 870 456"/>
     </g>
     <g class="data-packet" opacity="0">
       <circle r="12.4" fill="#22C55E" opacity="0.36"/>
       <circle r="6.2" fill="#FFFFFF" stroke="#22C55E" stroke-width="3.2"/>
       <animate attributeName="opacity" values="0;1;1;0" keyTimes="0;0.05;0.95;1" dur="6.4s" begin="-4.0s" repeatCount="indefinite"/>
-      <animateMotion dur="6.4s" begin="-4.0s" repeatCount="indefinite" calcMode="linear" path="M 94 330 H 572 Q 590 330 600 354 L 618 432 Q 624 456 644 456 H 684 Q 702 456 714 432 L 728 396 Q 738 376 756 376 H 794 Q 812 376 820 398 L 832 436 Q 838 456 854 456"/>
+      <animateMotion dur="6.4s" begin="-4.0s" repeatCount="indefinite" calcMode="linear" path="M 88 330 H 584 Q 602 330 612 354 L 630 432 Q 636 456 656 456 H 700 Q 718 456 730 432 L 744 396 Q 754 376 772 376 H 810 Q 828 376 836 398 L 848 436 Q 854 456 870 456"/>
     </g>
     <g class="data-packet" opacity="0">
       <circle r="12.4" fill="#A78BFA" opacity="0.36"/>
       <circle r="6.2" fill="#FFFFFF" stroke="#A78BFA" stroke-width="3.2"/>
       <animate attributeName="opacity" values="0;1;1;0" keyTimes="0;0.05;0.95;1" dur="6.0s" begin="-1.5s" repeatCount="indefinite"/>
-      <animateMotion dur="6.0s" begin="-1.5s" repeatCount="indefinite" calcMode="linear" path="M 94 588 H 572 Q 590 588 600 564 L 618 506 Q 624 488 644 488 H 854"/>
+      <animateMotion dur="6.0s" begin="-1.5s" repeatCount="indefinite" calcMode="linear" path="M 88 588 H 584 Q 602 588 612 564 L 630 506 Q 636 488 656 488 H 870"/>
     </g>
     <g class="data-packet" opacity="0">
       <circle r="12.4" fill="#A78BFA" opacity="0.36"/>
       <circle r="6.2" fill="#FFFFFF" stroke="#A78BFA" stroke-width="3.2"/>
       <animate attributeName="opacity" values="0;1;1;0" keyTimes="0;0.05;0.95;1" dur="6.0s" begin="-4.5s" repeatCount="indefinite"/>
-      <animateMotion dur="6.0s" begin="-4.5s" repeatCount="indefinite" calcMode="linear" path="M 94 588 H 572 Q 590 588 600 564 L 618 506 Q 624 488 644 488 H 854"/>
+      <animateMotion dur="6.0s" begin="-4.5s" repeatCount="indefinite" calcMode="linear" path="M 88 588 H 584 Q 602 588 612 564 L 630 506 Q 636 488 656 488 H 870"/>
     </g>
     <g class="data-packet" opacity="0">
       <circle r="9.6" fill="#60A5FA" opacity="0.36"/>
       <circle r="4.8" fill="#FFFFFF" stroke="#60A5FA" stroke-width="3.2"/>
       <animate attributeName="opacity" values="0;1;1;0" keyTimes="0;0.05;0.95;1" dur="7.2s" begin="-1.2s" repeatCount="indefinite"/>
-      <animateMotion dur="7.2s" begin="-1.2s" repeatCount="indefinite" calcMode="linear" path="M 92 774 H 474 Q 486 774 486 762 V 344 Q 486 330 500 330 H 548"/>
+      <animateMotion dur="7.2s" begin="-1.2s" repeatCount="indefinite" calcMode="linear" path="M 90 774 H 484 Q 496 774 496 762 V 344 Q 496 330 510 330 H 560"/>
     </g>
     <g class="data-packet" opacity="0">
       <circle r="9.6" fill="#60A5FA" opacity="0.36"/>
       <circle r="4.8" fill="#FFFFFF" stroke="#60A5FA" stroke-width="3.2"/>
       <animate attributeName="opacity" values="0;1;1;0" keyTimes="0;0.05;0.95;1" dur="6.4s" begin="-3.6s" repeatCount="indefinite"/>
-      <animateMotion dur="6.4s" begin="-3.6s" repeatCount="indefinite" calcMode="linear" path="M 92 774 H 474 Q 486 774 486 762 V 602 Q 486 588 500 588 H 558"/>
+      <animateMotion dur="6.4s" begin="-3.6s" repeatCount="indefinite" calcMode="linear" path="M 90 774 H 484 Q 496 774 496 762 V 602 Q 496 588 510 588 H 570"/>
     </g>
     <g class="data-packet" opacity="0">
       <circle r="9.6" fill="#60A5FA" opacity="0.36"/>
       <circle r="4.8" fill="#FFFFFF" stroke="#60A5FA" stroke-width="3.2"/>
       <animate attributeName="opacity" values="0;1;1;0" keyTimes="0;0.05;0.95;1" dur="9.5s" begin="-2.2s" repeatCount="indefinite"/>
-      <animateMotion dur="9.5s" begin="-2.2s" repeatCount="indefinite" calcMode="linear" path="M 92 774 H 856 Q 870 774 870 788 V 846 Q 870 860 884 860 H 1180 Q 1192 860 1192 848 V 252 Q 1192 240 1180 240"/>
+      <animateMotion dur="9.5s" begin="-2.2s" repeatCount="indefinite" calcMode="linear" path="M 90 774 H 872 Q 886 774 886 788 V 846 Q 886 860 900 860 H 1196 Q 1208 860 1208 848 V 252 Q 1208 240 1196 240"/>
     </g>
     <g class="data-packet" opacity="0">
       <circle r="12.4" fill="#FB7185" opacity="0.36"/>
       <circle r="6.2" fill="#FFFFFF" stroke="#FB7185" stroke-width="3.2"/>
       <animate attributeName="opacity" values="0;1;1;0" keyTimes="0;0.05;0.95;1" dur="4.8s" begin="-0.6s" repeatCount="indefinite"/>
-      <animateMotion dur="4.8s" begin="-0.6s" repeatCount="indefinite" calcMode="linear" path="M 854 456 H 886 Q 904 456 904 438 V 258 Q 904 240 922 240 H 1220"/>
+      <animateMotion dur="4.8s" begin="-0.6s" repeatCount="indefinite" calcMode="linear" path="M 870 456 H 902 Q 920 456 920 438 V 258 Q 920 240 938 240 H 1236"/>
     </g>
     <g class="data-packet" opacity="0">
       <circle r="12.4" fill="#FB7185" opacity="0.36"/>
       <circle r="6.2" fill="#FFFFFF" stroke="#FB7185" stroke-width="3.2"/>
       <animate attributeName="opacity" values="0;1;1;0" keyTimes="0;0.05;0.95;1" dur="5.2s" begin="-2.8s" repeatCount="indefinite"/>
-      <animateMotion dur="5.2s" begin="-2.8s" repeatCount="indefinite" calcMode="linear" path="M 854 456 H 886 Q 904 456 904 438 V 360 Q 904 342 922 342 H 1068 Q 1086 342 1086 324 V 258 Q 1086 240 1104 240 H 1220"/>
+      <animateMotion dur="5.2s" begin="-2.8s" repeatCount="indefinite" calcMode="linear" path="M 870 456 H 902 Q 920 456 920 438 V 360 Q 920 342 938 342 H 1084 Q 1102 342 1102 324 V 258 Q 1102 240 1120 240 H 1236"/>
     </g>
     <g class="data-packet" opacity="0">
       <circle r="12.4" fill="#FB7185" opacity="0.36"/>
       <circle r="6.2" fill="#FFFFFF" stroke="#FB7185" stroke-width="3.2"/>
       <animate attributeName="opacity" values="0;1;1;0" keyTimes="0;0.05;0.95;1" dur="4.4s" begin="-1.6s" repeatCount="indefinite"/>
-      <animateMotion dur="4.4s" begin="-1.6s" repeatCount="indefinite" calcMode="linear" path="M 854 456 H 1220"/>
+      <animateMotion dur="4.4s" begin="-1.6s" repeatCount="indefinite" calcMode="linear" path="M 870 456 H 1236"/>
     </g>
     <g class="data-packet" opacity="0">
       <circle r="12.4" fill="#FB7185" opacity="0.36"/>
       <circle r="6.2" fill="#FFFFFF" stroke="#FB7185" stroke-width="3.2"/>
       <animate attributeName="opacity" values="0;1;1;0" keyTimes="0;0.05;0.95;1" dur="5.4s" begin="-3.9s" repeatCount="indefinite"/>
-      <animateMotion dur="5.4s" begin="-3.9s" repeatCount="indefinite" calcMode="linear" path="M 854 456 H 886 Q 904 456 904 474 V 556 Q 904 574 922 574 H 1134 Q 1152 574 1152 556 V 474 Q 1152 456 1170 456 H 1220"/>
+      <animateMotion dur="5.4s" begin="-3.9s" repeatCount="indefinite" calcMode="linear" path="M 870 456 H 902 Q 920 456 920 474 V 556 Q 920 574 938 574 H 1150 Q 1168 574 1168 556 V 474 Q 1168 456 1186 456 H 1236"/>
     </g>
     <g class="data-packet" opacity="0">
       <circle r="12.4" fill="#22D3EE" opacity="0.36"/>
       <circle r="6.2" fill="#FFFFFF" stroke="#22D3EE" stroke-width="3.2"/>
       <animate attributeName="opacity" values="0;1;1;0" keyTimes="0;0.05;0.95;1" dur="4.8s" begin="-1.0s" repeatCount="indefinite"/>
-      <animateMotion dur="4.8s" begin="-1.0s" repeatCount="indefinite" calcMode="linear" path="M 854 488 H 886 Q 904 488 904 506 V 666 Q 904 684 922 684 H 1220"/>
+      <animateMotion dur="4.8s" begin="-1.0s" repeatCount="indefinite" calcMode="linear" path="M 870 488 H 902 Q 920 488 920 506 V 666 Q 920 684 938 684 H 1236"/>
     </g>
     <g class="data-packet" opacity="0">
       <circle r="12.4" fill="#22D3EE" opacity="0.36"/>
       <circle r="6.2" fill="#FFFFFF" stroke="#22D3EE" stroke-width="3.2"/>
       <animate attributeName="opacity" values="0;1;1;0" keyTimes="0;0.05;0.95;1" dur="5.0s" begin="-3.2s" repeatCount="indefinite"/>
-      <animateMotion dur="5.0s" begin="-3.2s" repeatCount="indefinite" calcMode="linear" path="M 854 488 H 886 Q 904 488 904 506 V 776 Q 904 794 922 794 H 1220"/>
+      <animateMotion dur="5.0s" begin="-3.2s" repeatCount="indefinite" calcMode="linear" path="M 870 488 H 902 Q 920 488 920 506 V 776 Q 920 794 938 794 H 1236"/>
     </g>
     <g class="data-packet" opacity="0">
       <circle r="8.8" fill="#22D3EE" opacity="0.36"/>
       <circle r="4.4" fill="#FFFFFF" stroke="#22D3EE" stroke-width="3.2"/>
       <animate attributeName="opacity" values="0;1;1;0" keyTimes="0;0.05;0.95;1" dur="8.8s" begin="-0.9s" repeatCount="indefinite"/>
-      <animateMotion dur="8.8s" begin="-0.9s" repeatCount="indefinite" calcMode="linear" path="M 426 330 V 166 Q 426 154 440 154 H 1194 Q 1204 154 1204 166 V 782 Q 1204 794 1212 794 H 1218"/>
+      <animateMotion dur="8.8s" begin="-0.9s" repeatCount="indefinite" calcMode="linear" path="M 438 330 V 166 Q 438 154 452 154 H 1210 Q 1220 154 1220 166 V 782 Q 1220 794 1228 794 H 1236"/>
     </g>
     <g class="data-packet" opacity="0">
       <circle r="8.8" fill="#22D3EE" opacity="0.36"/>
       <circle r="4.4" fill="#FFFFFF" stroke="#22D3EE" stroke-width="3.2"/>
       <animate attributeName="opacity" values="0;1;1;0" keyTimes="0;0.05;0.95;1" dur="7.8s" begin="-3.7s" repeatCount="indefinite"/>
-      <animateMotion dur="7.8s" begin="-3.7s" repeatCount="indefinite" calcMode="linear" path="M 548 330 V 166 Q 548 154 560 154 H 1194 Q 1204 154 1204 166 V 782 Q 1204 794 1212 794 H 1218"/>
+      <animateMotion dur="7.8s" begin="-3.7s" repeatCount="indefinite" calcMode="linear" path="M 560 330 V 166 Q 560 154 572 154 H 1210 Q 1220 154 1220 166 V 782 Q 1220 794 1228 794 H 1236"/>
     </g>
     <g class="data-packet" opacity="0">
       <circle r="8.8" fill="#22D3EE" opacity="0.36"/>
       <circle r="4.4" fill="#FFFFFF" stroke="#22D3EE" stroke-width="3.2"/>
       <animate attributeName="opacity" values="0;1;1;0" keyTimes="0;0.05;0.95;1" dur="6.6s" begin="-5.2s" repeatCount="indefinite"/>
-      <animateMotion dur="6.6s" begin="-5.2s" repeatCount="indefinite" calcMode="linear" path="M 802 376 V 166 Q 802 154 814 154 H 1194 Q 1204 154 1204 166 V 782 Q 1204 794 1212 794 H 1218"/>
+      <animateMotion dur="6.6s" begin="-5.2s" repeatCount="indefinite" calcMode="linear" path="M 818 376 V 166 Q 818 154 830 154 H 1210 Q 1220 154 1220 166 V 782 Q 1220 794 1228 794 H 1236"/>
     </g>
   </g>
 
@@ -214,135 +216,141 @@
   <!-- STATIONS                                                               -->
   <!-- ====================================================================== -->
   <g>
-    <!-- Stage 1: Inputs & Reference Prep -->
-    <circle cx="82" cy="224" r="13.5" fill="#0D1117" stroke="#F59E0B" stroke-width="6"/>
-    <text x="82" y="181" text-anchor="middle" class="st-label">SRA</text>
-    <text x="82" y="200" text-anchor="middle" class="st-sub">SRR / ERR / DRR</text>
-    <circle cx="196" cy="224" r="13.5" fill="#0D1117" stroke="#F59E0B" stroke-width="6"/>
-    <text x="196" y="181" text-anchor="middle" class="st-label">prefetch</text>
-    <text x="196" y="200" text-anchor="middle" class="st-sub">vdb-validate</text>
-    <circle cx="308" cy="224" r="13.5" fill="#0D1117" stroke="#F59E0B" stroke-width="6"/>
-    <text x="308" y="181" text-anchor="middle" class="st-label">fasterq-dump</text>
-    <text x="308" y="200" text-anchor="middle" class="st-sub">+ pigz</text>
+    <!-- Stage 1: Inputs (SRA/ENA accessions, ENA FTP/HTTPS + Local FASTQs) & Reference Prep -->
+    <circle cx="84" cy="224" r="13.5" fill="#0D1117" stroke="#F59E0B" stroke-width="6"/>
+    <text x="84" y="181" text-anchor="middle" class="st-label">SRA / ENA</text>
+    <text x="84" y="200" text-anchor="middle" class="st-sub">SRR / ERR / DRR</text>
+    <circle cx="198" cy="224" r="13.5" fill="#0D1117" stroke="#F59E0B" stroke-width="6"/>
+    <text x="198" y="181" text-anchor="middle" class="st-label">prefetch</text>
+    <text x="198" y="200" text-anchor="middle" class="st-sub">vdb-validate</text>
+    <circle cx="312" cy="224" r="13.5" fill="#0D1117" stroke="#F59E0B" stroke-width="6"/>
+    <text x="312" y="181" text-anchor="middle" class="st-label">fasterq-dump</text>
+    <text x="312" y="200" text-anchor="middle" class="st-sub">+ pigz</text>
 
-    <circle cx="94" cy="330" r="13.5" fill="#0D1117" stroke="#22C55E" stroke-width="6"/>
-    <text x="100" y="366" text-anchor="middle" class="st-label">Illumina FASTQ</text>
-    <text x="100" y="385" text-anchor="middle" class="st-sub">Local / HTTPS / FTP</text>
-    <circle cx="266" cy="330" r="13.5" fill="#0D1117" stroke="#22C55E" stroke-width="6"/>
-    <text x="266" y="366" text-anchor="middle" class="st-label">CHECK_MD5</text>
-    <text x="266" y="385" text-anchor="middle" class="st-sub">optional</text>
+    <circle cx="88" cy="330" r="13.5" fill="#0D1117" stroke="#22C55E" stroke-width="6"/>
+    <text x="94" y="366" text-anchor="middle" class="st-label">Illumina FASTQ</text>
+    <text x="94" y="385" text-anchor="middle" class="st-sub">Local / ENA</text>
+    <circle cx="206" cy="330" r="13.5" fill="#0D1117" stroke="#22C55E" stroke-width="6"/>
+    <text x="206" y="287" text-anchor="middle" class="st-label">DOWNLOAD</text>
+    <text x="206" y="306" text-anchor="middle" class="st-sub">ENA FTP / HTTPS</text>
+    <circle cx="314" cy="330" r="13.5" fill="#0D1117" stroke="#22C55E" stroke-width="6"/>
+    <text x="310" y="366" text-anchor="middle" class="st-label">CHECK_MD5</text>
+    <text x="310" y="385" text-anchor="middle" class="st-sub">optional</text>
 
-    <circle cx="94" cy="588" r="13.5" fill="#0D1117" stroke="#A78BFA" stroke-width="6"/>
-    <text x="100" y="624" text-anchor="middle" class="st-label">Nanopore FASTQ</text>
-    <text x="100" y="643" text-anchor="middle" class="st-sub">Long reads (ONT)</text>
-    <circle cx="266" cy="588" r="13.5" fill="#0D1117" stroke="#A78BFA" stroke-width="6"/>
-    <text x="266" y="624" text-anchor="middle" class="st-label">CHECK_MD5</text>
-    <text x="266" y="643" text-anchor="middle" class="st-sub">optional</text>
+    <circle cx="88" cy="588" r="13.5" fill="#0D1117" stroke="#A78BFA" stroke-width="6"/>
+    <text x="94" y="624" text-anchor="middle" class="st-label">Nanopore FASTQ</text>
+    <text x="94" y="643" text-anchor="middle" class="st-sub">Local / ENA ONT</text>
+    <circle cx="206" cy="588" r="13.5" fill="#0D1117" stroke="#A78BFA" stroke-width="6"/>
+    <text x="206" y="545" text-anchor="middle" class="st-label">DOWNLOAD</text>
+    <text x="206" y="564" text-anchor="middle" class="st-sub">ENA FTP / HTTPS</text>
+    <circle cx="314" cy="588" r="13.5" fill="#0D1117" stroke="#A78BFA" stroke-width="6"/>
+    <text x="310" y="624" text-anchor="middle" class="st-label">CHECK_MD5</text>
+    <text x="310" y="643" text-anchor="middle" class="st-sub">optional</text>
 
-    <circle cx="92" cy="774" r="13.5" fill="#0D1117" stroke="#60A5FA" stroke-width="6"/>
-    <text x="98" y="810" text-anchor="middle" class="st-label">FASTA + GTF</text>
-    <text x="98" y="829" text-anchor="middle" class="st-sub">.fa/.gz &amp; .gff3</text>
+    <circle cx="90" cy="774" r="13.5" fill="#0D1117" stroke="#60A5FA" stroke-width="6"/>
+    <text x="96" y="810" text-anchor="middle" class="st-label">FASTA + GTF</text>
+    <text x="96" y="829" text-anchor="middle" class="st-sub">.fa/.gz &amp; .gff3</text>
     <circle cx="206" cy="774" r="13.5" fill="#0D1117" stroke="#60A5FA" stroke-width="6"/>
-    <text x="200" y="731" text-anchor="middle" class="st-label">gunzip + gffread</text>
-    <text x="200" y="750" text-anchor="middle" class="st-sub">auto .gz &amp; GFF3-&gt;GTF</text>
-    <circle cx="318" cy="774" r="13.5" fill="#0D1117" stroke="#60A5FA" stroke-width="6"/>
-    <text x="314" y="810" text-anchor="middle" class="st-label">VALIDATE_GTF</text>
-    <text x="314" y="829" text-anchor="middle" class="st-sub">fail-fast check</text>
-    <circle cx="420" cy="774" r="13.5" fill="#0D1117" stroke="#60A5FA" stroke-width="6"/>
-    <text x="408" y="731" text-anchor="middle" class="st-label">faidx + bt2-build</text>
-    <text x="408" y="750" text-anchor="middle" class="st-sub">or --bowtie2_index</text>
+    <text x="202" y="731" text-anchor="middle" class="st-label">gunzip + gffread</text>
+    <text x="202" y="750" text-anchor="middle" class="st-sub">auto .gz &amp; GFF3-&gt;GTF</text>
+    <circle cx="320" cy="774" r="13.5" fill="#0D1117" stroke="#60A5FA" stroke-width="6"/>
+    <text x="316" y="810" text-anchor="middle" class="st-label">VALIDATE_GTF</text>
+    <text x="316" y="829" text-anchor="middle" class="st-sub">fail-fast check</text>
+    <circle cx="426" cy="774" r="13.5" fill="#0D1117" stroke="#60A5FA" stroke-width="6"/>
+    <text x="414" y="731" text-anchor="middle" class="st-label">faidx + bt2-build</text>
+    <text x="414" y="750" text-anchor="middle" class="st-sub">or --bowtie2_index</text>
 
     <!-- Stage 2: Trimming, Alignment & Merge -->
-    <circle cx="426" cy="330" r="13.5" fill="#0D1117" stroke="#22C55E" stroke-width="6"/>
-    <text x="426" y="366" text-anchor="middle" class="st-label">fastp</text>
-    <text x="426" y="385" text-anchor="middle" class="st-sub">QC &amp; trimming</text>
-    <circle cx="548" cy="330" r="13.5" fill="#0D1117" stroke="#22C55E" stroke-width="6"/>
-    <text x="548" y="366" text-anchor="middle" class="st-label">Bowtie2</text>
-    <text x="548" y="385" text-anchor="middle" class="st-sub">align + @RG</text>
-    <circle cx="558" cy="588" r="13.5" fill="#0D1117" stroke="#A78BFA" stroke-width="6"/>
-    <text x="564" y="624" text-anchor="middle" class="st-label">minimap2</text>
-    <text x="564" y="643" text-anchor="middle" class="st-sub">-x map-ont + @RG</text>
-    <rect x="624" y="440" width="32" height="64" rx="16" fill="#0D1117" stroke="#F0F6FC" stroke-width="4.5"/>
-    <circle cx="640" cy="456" r="6.5" fill="#F0F6FC"/>
-    <circle cx="640" cy="488" r="6.5" fill="#F0F6FC"/>
-    <text x="652" y="411" text-anchor="middle" class="st-label">samtools merge</text>
-    <text x="652" y="430" text-anchor="middle" class="st-sub">multi-lane</text>
+    <circle cx="438" cy="330" r="13.5" fill="#0D1117" stroke="#22C55E" stroke-width="6"/>
+    <text x="438" y="366" text-anchor="middle" class="st-label">fastp</text>
+    <text x="438" y="385" text-anchor="middle" class="st-sub">QC &amp; trimming</text>
+    <circle cx="560" cy="330" r="13.5" fill="#0D1117" stroke="#22C55E" stroke-width="6"/>
+    <text x="560" y="366" text-anchor="middle" class="st-label">Bowtie2</text>
+    <text x="560" y="385" text-anchor="middle" class="st-sub">align + @RG</text>
+    <circle cx="570" cy="588" r="13.5" fill="#0D1117" stroke="#A78BFA" stroke-width="6"/>
+    <text x="578" y="624" text-anchor="middle" class="st-label">minimap2</text>
+    <text x="578" y="643" text-anchor="middle" class="st-sub">-x map-ont + @RG</text>
+    <rect x="640" y="440" width="32" height="64" rx="16" fill="#0D1117" stroke="#F0F6FC" stroke-width="4.5"/>
+    <circle cx="656" cy="456" r="6.5" fill="#F0F6FC"/>
+    <circle cx="656" cy="488" r="6.5" fill="#F0F6FC"/>
+    <text x="668" y="411" text-anchor="middle" class="st-label">samtools merge</text>
+    <text x="668" y="430" text-anchor="middle" class="st-sub">multi-lane</text>
 
     <!-- Stage 3: Dedup & Index -->
-    <circle cx="760" cy="376" r="13.5" fill="#0D1117" stroke="#22C55E" stroke-width="6"/>
-    <text x="760" y="333" text-anchor="middle" class="st-label">Picard MarkDup</text>
-    <text x="760" y="352" text-anchor="middle" class="st-sub">mark / opt. rm</text>
-    <rect x="824" y="440" width="32" height="64" rx="16" fill="#0D1117" stroke="#F0F6FC" stroke-width="4.5"/>
-    <circle cx="840" cy="456" r="6.5" fill="#F0F6FC"/>
-    <circle cx="840" cy="488" r="6.5" fill="#F0F6FC"/>
-    <text x="818" y="527" text-anchor="middle" class="st-label">samtools index</text>
-    <text x="818" y="546" text-anchor="middle" class="st-sub">BAM + BAI</text>
+    <circle cx="776" cy="376" r="13.5" fill="#0D1117" stroke="#22C55E" stroke-width="6"/>
+    <text x="776" y="333" text-anchor="middle" class="st-label">Picard MarkDup</text>
+    <text x="776" y="352" text-anchor="middle" class="st-sub">mark / opt. rm</text>
+    <rect x="840" y="440" width="32" height="64" rx="16" fill="#0D1117" stroke="#F0F6FC" stroke-width="4.5"/>
+    <circle cx="856" cy="456" r="6.5" fill="#F0F6FC"/>
+    <circle cx="856" cy="488" r="6.5" fill="#F0F6FC"/>
+    <text x="834" y="527" text-anchor="middle" class="st-label">samtools index</text>
+    <text x="834" y="546" text-anchor="middle" class="st-sub">BAM + BAI</text>
 
     <!-- Stage 4: Parallel Quantification, Coverage, QC & Archival -->
-    <circle cx="974" cy="240" r="13.5" fill="#0D1117" stroke="#FB7185" stroke-width="6"/>
-    <text x="984" y="197" text-anchor="middle" class="st-label">featureCounts (all)</text>
-    <text x="984" y="216" text-anchor="middle" class="st-sub">-M -O / -L --primary</text>
-    <circle cx="1134" cy="240" r="13.5" fill="#0D1117" stroke="#FB7185" stroke-width="6"/>
-    <text x="1134" y="197" text-anchor="middle" class="st-label">Matrix + TPM</text>
-    <text x="1134" y="216" text-anchor="middle" class="st-sub">counts/TPM/RPKM</text>
-    <circle cx="1004" cy="342" r="13.5" fill="#0D1117" stroke="#FB7185" stroke-width="6"/>
-    <text x="1018" y="378" text-anchor="middle" class="st-label">featureCounts (unique)</text>
-    <text x="1018" y="397" text-anchor="middle" class="st-sub">-Q MAPQ (10 / 60)</text>
+    <circle cx="990" cy="240" r="13.5" fill="#0D1117" stroke="#FB7185" stroke-width="6"/>
+    <text x="1000" y="197" text-anchor="middle" class="st-label">featureCounts (all)</text>
+    <text x="1000" y="216" text-anchor="middle" class="st-sub">-M -O / -L --primary</text>
+    <circle cx="1150" cy="240" r="13.5" fill="#0D1117" stroke="#FB7185" stroke-width="6"/>
+    <text x="1150" y="197" text-anchor="middle" class="st-label">Matrix + TPM</text>
+    <text x="1150" y="216" text-anchor="middle" class="st-sub">counts/TPM/RPKM</text>
+    <circle cx="1020" cy="342" r="13.5" fill="#0D1117" stroke="#FB7185" stroke-width="6"/>
+    <text x="1034" y="378" text-anchor="middle" class="st-label">featureCounts (unique)</text>
+    <text x="1034" y="397" text-anchor="middle" class="st-sub">-Q MAPQ (10 / 60)</text>
 
-    <circle cx="1030" cy="456" r="13.5" fill="#0D1117" stroke="#FB7185" stroke-width="6"/>
-    <text x="1030" y="492" text-anchor="middle" class="st-label">bamCoverage (all)</text>
-    <text x="1030" y="511" text-anchor="middle" class="st-sub">RPKM / CPM bigWig</text>
-    <circle cx="1030" cy="574" r="13.5" fill="#0D1117" stroke="#FB7185" stroke-width="6"/>
-    <text x="1030" y="610" text-anchor="middle" class="st-label">bamCoverage (unique)</text>
-    <text x="1030" y="629" text-anchor="middle" class="st-sub">--minMappingQuality</text>
+    <circle cx="1046" cy="456" r="13.5" fill="#0D1117" stroke="#FB7185" stroke-width="6"/>
+    <text x="1046" y="492" text-anchor="middle" class="st-label">bamCoverage (all)</text>
+    <text x="1046" y="511" text-anchor="middle" class="st-sub">RPKM / CPM bigWig</text>
+    <circle cx="1046" cy="574" r="13.5" fill="#0D1117" stroke="#FB7185" stroke-width="6"/>
+    <text x="1046" y="610" text-anchor="middle" class="st-label">bamCoverage (unique)</text>
+    <text x="1046" y="629" text-anchor="middle" class="st-sub">--minMappingQuality</text>
 
-    <circle cx="976" cy="684" r="13.5" fill="#0D1117" stroke="#22D3EE" stroke-width="6"/>
-    <text x="982" y="720" text-anchor="middle" class="st-label">PUBLISH_BAM</text>
-    <text x="982" y="739" text-anchor="middle" class="st-sub">opt. --save_bam</text>
-    <circle cx="1126" cy="684" r="13.5" fill="#0D1117" stroke="#22D3EE" stroke-width="6"/>
-    <text x="1126" y="720" text-anchor="middle" class="st-label">CRAM_ARCHIVE</text>
-    <text x="1126" y="739" text-anchor="middle" class="st-sub">verified CRAM</text>
+    <circle cx="992" cy="684" r="13.5" fill="#0D1117" stroke="#22D3EE" stroke-width="6"/>
+    <text x="998" y="720" text-anchor="middle" class="st-label">PUBLISH_BAM</text>
+    <text x="998" y="739" text-anchor="middle" class="st-sub">opt. --save_bam</text>
+    <circle cx="1142" cy="684" r="13.5" fill="#0D1117" stroke="#22D3EE" stroke-width="6"/>
+    <text x="1142" y="720" text-anchor="middle" class="st-label">CRAM_ARCHIVE</text>
+    <text x="1142" y="739" text-anchor="middle" class="st-sub">6-check CRAM</text>
 
-    <circle cx="976" cy="794" r="13.5" fill="#0D1117" stroke="#22D3EE" stroke-width="6"/>
-    <text x="982" y="830" text-anchor="middle" class="st-label">samtools flagstat</text>
-    <text x="982" y="849" text-anchor="middle" class="st-sub">alignment QC</text>
-    <circle cx="1126" cy="794" r="13.5" fill="#0D1117" stroke="#22D3EE" stroke-width="6"/>
-    <text x="1130" y="830" text-anchor="middle" class="st-label">samtools stats</text>
-    <text x="1130" y="849" text-anchor="middle" class="st-sub">insert &amp; error</text>
+    <circle cx="992" cy="794" r="13.5" fill="#0D1117" stroke="#22D3EE" stroke-width="6"/>
+    <text x="998" y="830" text-anchor="middle" class="st-label">samtools flagstat</text>
+    <text x="998" y="849" text-anchor="middle" class="st-sub">alignment QC</text>
+    <circle cx="1142" cy="794" r="13.5" fill="#0D1117" stroke="#22D3EE" stroke-width="6"/>
+    <text x="1146" y="830" text-anchor="middle" class="st-label">samtools stats</text>
+    <text x="1146" y="849" text-anchor="middle" class="st-sub">insert &amp; error</text>
 
     <!-- Stage 5: Final Outputs -->
-    <rect x="1218" y="209" width="196" height="62" rx="14" fill="#161B22" stroke="#FB7185" stroke-width="3.2"/>
-    <text x="1316.0" y="236" text-anchor="middle" class="badge-txt" fill="#FB7185">Counts / TPM / RPKM</text>
-    <text x="1316.0" y="256" text-anchor="middle" class="st-sub">all &amp; unique matrices</text>
-    <rect x="1218" y="425" width="196" height="62" rx="14" fill="#161B22" stroke="#FB7185" stroke-width="3.2"/>
-    <text x="1316.0" y="452" text-anchor="middle" class="badge-txt" fill="#FB7185">BigWig Tracks</text>
-    <text x="1316.0" y="472" text-anchor="middle" class="st-sub">all &amp; unique coverage</text>
-    <rect x="1218" y="653" width="196" height="62" rx="14" fill="#161B22" stroke="#22D3EE" stroke-width="3.2"/>
-    <text x="1316.0" y="680" text-anchor="middle" class="badge-txt" fill="#22D3EE">BAM / Verified CRAM</text>
-    <text x="1316.0" y="700" text-anchor="middle" class="st-sub">checksum + flagstat</text>
-    <rect x="1218" y="763" width="196" height="62" rx="14" fill="#161B22" stroke="#22D3EE" stroke-width="3.2"/>
-    <text x="1316.0" y="790" text-anchor="middle" class="badge-txt" fill="#22D3EE">MultiQC Report</text>
-    <text x="1316.0" y="810" text-anchor="middle" class="st-sub">+ software versions</text>
+    <rect x="1236" y="209" width="196" height="62" rx="14" fill="#161B22" stroke="#FB7185" stroke-width="3.2"/>
+    <text x="1334.0" y="236" text-anchor="middle" class="badge-txt" fill="#FB7185">Counts / TPM / RPKM</text>
+    <text x="1334.0" y="256" text-anchor="middle" class="st-sub">all &amp; unique matrices</text>
+    <rect x="1236" y="425" width="196" height="62" rx="14" fill="#161B22" stroke="#FB7185" stroke-width="3.2"/>
+    <text x="1334.0" y="452" text-anchor="middle" class="badge-txt" fill="#FB7185">BigWig Tracks</text>
+    <text x="1334.0" y="472" text-anchor="middle" class="st-sub">all &amp; unique coverage</text>
+    <rect x="1236" y="653" width="196" height="62" rx="14" fill="#161B22" stroke="#22D3EE" stroke-width="3.2"/>
+    <text x="1334.0" y="680" text-anchor="middle" class="badge-txt" fill="#22D3EE">BAM / Verified CRAM</text>
+    <text x="1334.0" y="700" text-anchor="middle" class="st-sub">6 checks + MD5 pass</text>
+    <rect x="1236" y="763" width="196" height="62" rx="14" fill="#161B22" stroke="#22D3EE" stroke-width="3.2"/>
+    <text x="1334.0" y="790" text-anchor="middle" class="badge-txt" fill="#22D3EE">MultiQC Report</text>
+    <text x="1334.0" y="810" text-anchor="middle" class="st-sub">+ QC flags &amp; versions</text>
   </g>
 
   <!-- ====================================================================== -->
   <!-- TWO-ROW LEGEND BAR (crisp large text)                                  -->
   <!-- ====================================================================== -->
   <g transform="translate(24, 892)">
-    <rect width="1396" height="106" rx="14" fill="#161B22" stroke="#30363D" stroke-width="1.2"/>
+    <rect width="1412" height="106" rx="14" fill="#161B22" stroke="#30363D" stroke-width="1.2"/>
 
     <!-- Row 1 -->
     <line x1="34"  y1="34" x2="82"  y2="34" class="line" stroke="#22C55E"/>
-    <text x="96"   y="40" class="legend-txt">Illumina (PE / SE)</text>
+    <text x="96"   y="40" class="legend-txt">Illumina (Local / ENA)</text>
 
     <line x1="382" y1="34" x2="430" y2="34" class="line" stroke="#A78BFA"/>
-    <text x="444"  y="40" class="legend-txt">Nanopore (ONT)</text>
+    <text x="444"  y="40" class="legend-txt">Nanopore (Local / ENA)</text>
 
-    <line x1="726" y1="34" x2="774" y2="34" class="line" stroke="#F59E0B"/>
-    <text x="788"  y="40" class="legend-txt">NCBI SRA Download</text>
+    <line x1="736" y1="34" x2="784" y2="34" class="line" stroke="#F59E0B"/>
+    <text x="798"  y="40" class="legend-txt">SRA / ENA Accessions</text>
 
-    <line x1="1080" y1="34" x2="1128" y2="34" class="line" stroke="#60A5FA"/>
-    <text x="1142" y="40" class="legend-txt">Reference Prep</text>
+    <line x1="1096" y1="34" x2="1144" y2="34" class="line" stroke="#60A5FA"/>
+    <text x="1158" y="40" class="legend-txt">Reference Prep</text>
 
     <!-- Row 2 -->
     <line x1="34"  y1="76" x2="82"  y2="76" class="line" stroke="#FB7185"/>
@@ -351,7 +359,7 @@
     <line x1="382" y1="76" x2="430" y2="76" class="line" stroke="#22D3EE"/>
     <text x="444"  y="82" class="legend-txt">QC, Archival &amp; MultiQC</text>
 
-    <line x1="726" y1="76" x2="774" y2="76" class="line-dash-s" stroke="#22D3EE"/>
-    <text x="788"  y="82" class="legend-txt">Metrics / Reference feed</text>
+    <line x1="736" y1="76" x2="784" y2="76" class="line-dash-s" stroke="#22D3EE"/>
+    <text x="798"  y="82" class="legend-txt">Metrics / Reference feed</text>
   </g>
 </svg>

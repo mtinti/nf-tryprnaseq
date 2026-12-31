@@ -1,0 +1,142 @@
+nextflow_process {
+
+    name "Test COUNTS_MERGE_TPM manifest validation and strict QC integrity"
+    script "../modules/local/counts_merge_tpm/main.nf"
+    process "COUNTS_MERGE_TPM"
+    tag "ci"
+
+    test("Missing summary file for a sample fails instead of reporting 100% PASS") {
+
+        setup {
+            def d = file("$outputDir/missing_sum")
+            d.mkdirs()
+            file("$d/A_all.featureCounts.tsv").text = [
+                "# Program:featureCounts",
+                "Geneid\tChr\tStart\tEnd\tStrand\tLength\tA.bam",
+                "gene1\tchr1\t1\t1000\t+\t1000\t10"
+            ].join("\n") + "\n"
+            file("$d/B_all.featureCounts.tsv").text = [
+                "# Program:featureCounts",
+                "Geneid\tChr\tStart\tEnd\tStrand\tLength\tB.bam",
+                "gene1\tchr1\t1\t1000\t+\t1000\t5"
+            ].join("\n") + "\n"
+            file("$d/A_all.featureCounts.tsv.summary").text = [
+                "Status\tA.bam",
+                "Assigned\t10",
+                "Unassigned_NoFeatures\t10"
+            ].join("\n") + "\n"
+            file("$d/manifest.tsv").text = [
+                "sample_id\tcount_file\tsummary_file",
+                "A\tA_all.featureCounts.tsv\tA_all.featureCounts.tsv.summary",
+                "B\tB_all.featureCounts.tsv\tB_all.featureCounts.tsv.summary"
+            ].join("\n") + "\n"
+        }
+
+        when {
+            params {
+                outdir = "$outputDir"
+            }
+            process {
+                """
+                input[0] = 'all'
+                input[1] = file("$outputDir/missing_sum/manifest.tsv")
+                input[2] = [ file("$outputDir/missing_sum/A_all.featureCounts.tsv"), file("$outputDir/missing_sum/B_all.featureCounts.tsv") ]
+                input[3] = [ file("$outputDir/missing_sum/A_all.featureCounts.tsv.summary") ]
+                input[4] = 'A,B'
+                input[5] = false
+                input[6] = 0.05
+                """
+            }
+        }
+
+        then {
+            assert process.failed
+        }
+    }
+
+    test("Missing expected sample in manifest fails completeness check") {
+
+        setup {
+            def d = file("$outputDir/missing_expected")
+            d.mkdirs()
+            file("$d/A_all.featureCounts.tsv").text = [
+                "# Program:featureCounts",
+                "Geneid\tChr\tStart\tEnd\tStrand\tLength\tA.bam",
+                "gene1\tchr1\t1\t1000\t+\t1000\t10"
+            ].join("\n") + "\n"
+            file("$d/A_all.featureCounts.tsv.summary").text = [
+                "Status\tA.bam",
+                "Assigned\t10",
+                "Unassigned_NoFeatures\t10"
+            ].join("\n") + "\n"
+            file("$d/manifest.tsv").text = [
+                "sample_id\tcount_file\tsummary_file",
+                "A\tA_all.featureCounts.tsv\tA_all.featureCounts.tsv.summary"
+            ].join("\n") + "\n"
+        }
+
+        when {
+            params {
+                outdir = "$outputDir"
+            }
+            process {
+                """
+                input[0] = 'all'
+                input[1] = file("$outputDir/missing_expected/manifest.tsv")
+                input[2] = [ file("$outputDir/missing_expected/A_all.featureCounts.tsv") ]
+                input[3] = [ file("$outputDir/missing_expected/A_all.featureCounts.tsv.summary") ]
+                input[4] = 'A,B'
+                input[5] = false
+                input[6] = 0.05
+                """
+            }
+        }
+
+        then {
+            assert process.failed
+        }
+    }
+
+    test("Multi-column featureCounts table (2 count columns) is rejected") {
+
+        setup {
+            def d = file("$outputDir/multi_col")
+            d.mkdirs()
+            file("$d/A_all.featureCounts.tsv").text = [
+                "# Program:featureCounts",
+                "Geneid\tChr\tStart\tEnd\tStrand\tLength\tA1.bam\tA2.bam",
+                "gene1\tchr1\t1\t1000\t+\t1000\t5\t7"
+            ].join("\n") + "\n"
+            file("$d/A_all.featureCounts.tsv.summary").text = [
+                "Status\tA1.bam",
+                "Assigned\t5",
+                "Unassigned_NoFeatures\t5"
+            ].join("\n") + "\n"
+            file("$d/manifest.tsv").text = [
+                "sample_id\tcount_file\tsummary_file",
+                "A\tA_all.featureCounts.tsv\tA_all.featureCounts.tsv.summary"
+            ].join("\n") + "\n"
+        }
+
+        when {
+            params {
+                outdir = "$outputDir"
+            }
+            process {
+                """
+                input[0] = 'all'
+                input[1] = file("$outputDir/multi_col/manifest.tsv")
+                input[2] = [ file("$outputDir/multi_col/A_all.featureCounts.tsv") ]
+                input[3] = [ file("$outputDir/multi_col/A_all.featureCounts.tsv.summary") ]
+                input[4] = 'A'
+                input[5] = false
+                input[6] = 0.05
+                """
+            }
+        }
+
+        then {
+            assert process.failed
+        }
+    }
+}

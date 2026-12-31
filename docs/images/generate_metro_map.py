@@ -72,78 +72,80 @@ def esc(text: str) -> str:
 
 def build_svg(theme_name: str) -> str:
     c = THEMES[theme_name]
-    w, h = 1440, 1020
+    w, h = 1460, 1020
 
     # Canonical forward-directed paths (every d runs strictly source -> destination)
-    p_ref_main = "M 92 774 H 468"
-    p_ref_bt2 = "M 468 774 H 474 Q 486 774 486 762 V 344 Q 486 330 500 330 H 548"
-    p_ref_mm2 = "M 468 774 H 474 Q 486 774 486 762 V 602 Q 486 588 500 588 H 558"
+    p_ref_main = "M 90 774 H 478"
+    p_ref_bt2 = "M 478 774 H 484 Q 496 774 496 762 V 344 Q 496 330 510 330 H 560"
+    p_ref_mm2 = "M 478 774 H 484 Q 496 774 496 762 V 602 Q 496 588 510 588 H 570"
     p_ref_gtf = (
-        "M 474 774 H 856 Q 870 774 870 788 V 846 Q 870 860 884 860 "
-        "H 1180 Q 1192 860 1192 848 V 252 Q 1192 240 1180 240"
+        "M 484 774 H 872 Q 886 774 886 788 V 846 Q 886 860 900 860 "
+        "H 1196 Q 1208 860 1208 848 V 252 Q 1208 240 1196 240"
     )
     p_ref_to_bt2_full = (
-        "M 92 774 H 474 Q 486 774 486 762 V 344 Q 486 330 500 330 H 548"
+        "M 90 774 H 484 Q 496 774 496 762 V 344 Q 496 330 510 330 H 560"
     )
     p_ref_to_mm2_full = (
-        "M 92 774 H 474 Q 486 774 486 762 V 602 Q 486 588 500 588 H 558"
+        "M 90 774 H 484 Q 496 774 496 762 V 602 Q 496 588 510 588 H 570"
     )
     p_ref_to_gtf_full = (
-        "M 92 774 H 856 Q 870 774 870 788 V 846 Q 870 860 884 860 "
-        "H 1180 Q 1192 860 1192 848 V 252 Q 1192 240 1180 240"
+        "M 90 774 H 872 Q 886 774 886 788 V 846 Q 886 860 900 860 "
+        "H 1196 Q 1208 860 1208 848 V 252 Q 1208 240 1196 240"
     )
 
     p_mqc_rail = (
-        "M 426 330 V 166 Q 426 154 440 154 H 1194 Q 1204 154 1204 166 "
-        "V 782 Q 1204 794 1212 794 H 1218"
+        "M 438 330 V 166 Q 438 154 452 154 H 1210 Q 1220 154 1220 166 "
+        "V 782 Q 1220 794 1228 794 H 1236"
     )
-    p_mqc_bt2 = "M 548 330 V 154"
-    p_mqc_picard = "M 802 376 V 154"
-    p_mqc_fc = "M 1068 240 V 154"
+    p_mqc_bt2 = "M 560 330 V 154"
+    p_mqc_picard = "M 818 376 V 154"
+    p_mqc_fc = "M 1084 240 V 154"
     p_mqc_bt2_full = (
-        "M 548 330 V 166 Q 548 154 560 154 H 1194 Q 1204 154 1204 166 "
-        "V 782 Q 1204 794 1212 794 H 1218"
+        "M 560 330 V 166 Q 560 154 572 154 H 1210 Q 1220 154 1220 166 "
+        "V 782 Q 1220 794 1228 794 H 1236"
     )
     p_mqc_picard_full = (
-        "M 802 376 V 166 Q 802 154 814 154 H 1194 Q 1204 154 1204 166 "
-        "V 782 Q 1204 794 1212 794 H 1218"
+        "M 818 376 V 166 Q 818 154 830 154 H 1210 Q 1220 154 1220 166 "
+        "V 782 Q 1220 794 1228 794 H 1236"
     )
 
-    p_sra = "M 82 224 H 336 Q 356 224 356 244 V 310 Q 356 330 376 330 H 426"
+    # SRA / ENA accession line (Amber) feeds BOTH Illumina (fastp) and Nanopore (minimap2)
+    p_sra_illumina = "M 84 224 H 352 Q 372 224 372 244 V 310 Q 372 330 392 330 H 438"
+    p_sra_ont_draw = "M 372 310 V 568 Q 372 588 392 588 H 570"
+    p_sra_ont_full = "M 84 224 H 352 Q 372 224 372 244 V 568 Q 372 588 392 588 H 570"
 
     p_illumina = (
-        "M 94 330 H 572 Q 590 330 600 354 L 618 432 Q 624 456 644 456 H 684 "
-        "Q 702 456 714 432 L 728 396 Q 738 376 756 376 H 794 "
-        "Q 812 376 820 398 L 832 436 Q 838 456 854 456"
+        "M 88 330 H 584 Q 602 330 612 354 L 630 432 Q 636 456 656 456 H 700 "
+        "Q 718 456 730 432 L 744 396 Q 754 376 772 376 H 810 "
+        "Q 828 376 836 398 L 848 436 Q 854 456 870 456"
     )
 
     p_nanopore = (
-        "M 94 588 H 572 Q 590 588 600 564 L 618 506 Q 624 488 644 488 H 854"
+        "M 88 588 H 584 Q 602 588 612 564 L 630 506 Q 636 488 656 488 H 870"
     )
 
-    p_fc_all = "M 854 456 H 886 Q 904 456 904 438 V 258 Q 904 240 922 240 H 1220"
-    p_fc_uniq_draw = "M 904 342 H 1068 Q 1086 342 1086 324 V 258 Q 1086 240 1104 240"
+    p_fc_all = "M 870 456 H 902 Q 920 456 920 438 V 258 Q 920 240 938 240 H 1236"
+    p_fc_uniq_draw = "M 920 342 H 1084 Q 1102 342 1102 324 V 258 Q 1102 240 1120 240"
     p_fc_uniq_full = (
-        "M 854 456 H 886 Q 904 456 904 438 V 360 Q 904 342 922 342 "
-        "H 1068 Q 1086 342 1086 324 V 258 Q 1086 240 1104 240 H 1220"
+        "M 870 456 H 902 Q 920 456 920 438 V 360 Q 920 342 938 342 "
+        "H 1084 Q 1102 342 1102 324 V 258 Q 1102 240 1120 240 H 1236"
     )
 
-    p_bw_all = "M 854 456 H 1220"
+    p_bw_all = "M 870 456 H 1236"
     p_bw_uniq_draw = (
-        "M 904 456 V 556 Q 904 574 922 574 H 1134 "
-        "Q 1152 574 1152 556 V 474 Q 1152 456 1170 456"
+        "M 920 456 V 556 Q 920 574 938 574 H 1150 "
+        "Q 1168 574 1168 556 V 474 Q 1168 456 1186 456"
     )
     p_bw_uniq_full = (
-        "M 854 456 H 886 Q 904 456 904 474 V 556 Q 904 574 922 574 "
-        "H 1134 Q 1152 574 1152 556 V 474 Q 1152 456 1170 456 H 1220"
+        "M 870 456 H 902 Q 920 456 920 474 V 556 Q 920 574 938 574 "
+        "H 1150 Q 1168 574 1168 556 V 474 Q 1168 456 1186 456 H 1236"
     )
 
-    p_archive = "M 854 488 H 886 Q 904 488 904 506 V 666 Q 904 684 922 684 H 1220"
-    p_qc_draw = "M 904 666 V 776 Q 904 794 922 794 H 1220"
-    p_qc_full = "M 854 488 H 886 Q 904 488 904 506 V 776 Q 904 794 922 794 H 1220"
+    p_archive = "M 870 488 H 902 Q 920 488 920 506 V 666 Q 920 684 938 684 H 1236"
+    p_qc_draw = "M 920 666 V 776 Q 920 794 938 794 H 1236"
+    p_qc_full = "M 870 488 H 902 Q 920 488 920 506 V 776 Q 920 794 938 794 H 1236"
 
     def track(path_d: str, color: str, flow_speed: str = "flow-med") -> str:
-        """Draw a bold metro line with an animated directional flow-streak overlay."""
         return (
             f'<path class="line" stroke="{color}" d="{path_d}"/>\n'
             f'  <path class="flow-overlay {flow_speed}" d="{path_d}"/>'
@@ -156,7 +158,6 @@ def build_svg(theme_name: str) -> str:
         begin: float,
         radius: float = 6.2,
     ) -> str:
-        """Draw a glowing data packet gliding smoothly along path_d via SMIL animateMotion."""
         halo_r = round(radius * 2.0, 1)
         return (
             f'    <g class="data-packet" opacity="0">\n'
@@ -248,13 +249,13 @@ def build_svg(theme_name: str) -> str:
 
     packets = "\n".join(
         [
-            # SRA -> fastp (Amber)
-            packet(p_sra, c["sra"], dur=4.4, begin=-0.4),
-            packet(p_sra, c["sra"], dur=4.4, begin=-2.6),
-            # Illumina PE/SE -> Index (Green)
+            # SRA / ENA accession -> fastp & minimap2 (Amber)
+            packet(p_sra_illumina, c["sra"], dur=4.4, begin=-0.4),
+            packet(p_sra_ont_full, c["sra"], dur=5.8, begin=-2.7),
+            # Illumina PE/SE (Local / ENA FTP·HTTPS) -> Index (Green)
             packet(p_illumina, c["illumina"], dur=6.4, begin=-0.8),
             packet(p_illumina, c["illumina"], dur=6.4, begin=-4.0),
-            # Nanopore ONT -> Index (Purple)
+            # Nanopore ONT (Local / ENA FTP·HTTPS) -> Index (Purple)
             packet(p_nanopore, c["nanopore"], dur=6.0, begin=-1.5),
             packet(p_nanopore, c["nanopore"], dur=6.0, begin=-4.5),
             # Reference Prep -> Bowtie2, minimap2, GTF quant (Blue)
@@ -282,8 +283,8 @@ def build_svg(theme_name: str) -> str:
       .title        {{ font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; font-size: 36px; font-weight: 800; fill: {c["title"]}; }}
       .subtitle     {{ font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; font-size: 17.5px; font-weight: 500; fill: {c["subtitle"]}; }}
       .stage        {{ font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; font-size: 14.5px; font-weight: 800; letter-spacing: 0.9px; fill: {c["stage_text"]}; }}
-      .st-label     {{ font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; font-size: 17.5px; font-weight: 700; fill: {c["label"]}; paint-order: stroke; stroke: {c["band_b"]}; stroke-width: 5.5px; stroke-linejoin: round; }}
-      .st-sub       {{ font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; font-size: 14px; font-weight: 500; fill: {c["sublabel"]}; paint-order: stroke; stroke: {c["band_b"]}; stroke-width: 4.5px; stroke-linejoin: round; }}
+      .st-label     {{ font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; font-size: 17px; font-weight: 700; fill: {c["label"]}; paint-order: stroke; stroke: {c["band_b"]}; stroke-width: 5.5px; stroke-linejoin: round; }}
+      .st-sub       {{ font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; font-size: 13.5px; font-weight: 500; fill: {c["sublabel"]}; paint-order: stroke; stroke: {c["band_b"]}; stroke-width: 4.5px; stroke-linejoin: round; }}
       .badge-txt    {{ font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; font-size: 15.8px; font-weight: 800; }}
       .legend-txt   {{ font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; font-size: 16.5px; font-weight: 600; fill: {c["label"]}; }}
       .line         {{ fill: none; stroke-width: 10.5; stroke-linecap: round; stroke-linejoin: round; }}
@@ -312,21 +313,21 @@ def build_svg(theme_name: str) -> str:
 
   <!-- Header -->
   <text x="26" y="48" class="title">mtinti/tryprnaseq</text>
-  <text x="26" y="78" class="subtitle">Kinetoplastid &amp; intronless-genome RNA-seq · Nextflow DSL2 + nf-core/modules · Bowtie2, Nanopore minimap2, dual all/unique</text>
+  <text x="26" y="78" class="subtitle">Kinetoplastid &amp; intronless-genome RNA-seq · Nextflow DSL2 + nf-core/modules · ENA/SRA, Bowtie2, Nanopore minimap2, dual all/unique</text>
 
   <!-- Stage Columns -->
   <g>
-    <rect x="24"   y="100" width="340" height="776" rx="14" fill="{c["band_a"]}" stroke="{c["band_border"]}" stroke-width="1.2"/>
-    <rect x="376"  y="100" width="298" height="776" rx="14" fill="{c["band_b"]}" stroke="{c["band_border"]}" stroke-width="1.2"/>
-    <rect x="686"  y="100" width="174" height="776" rx="14" fill="{c["band_a"]}" stroke="{c["band_border"]}" stroke-width="1.2"/>
-    <rect x="872"  y="100" width="328" height="776" rx="14" fill="{c["band_b"]}" stroke="{c["band_border"]}" stroke-width="1.2"/>
-    <rect x="1212" y="100" width="208" height="776" rx="14" fill="{c["band_a"]}" stroke="{c["band_border"]}" stroke-width="1.2"/>
+    <rect x="24"   y="100" width="356" height="776" rx="14" fill="{c["band_a"]}" stroke="{c["band_border"]}" stroke-width="1.2"/>
+    <rect x="392"  y="100" width="298" height="776" rx="14" fill="{c["band_b"]}" stroke="{c["band_border"]}" stroke-width="1.2"/>
+    <rect x="702"  y="100" width="174" height="776" rx="14" fill="{c["band_a"]}" stroke="{c["band_border"]}" stroke-width="1.2"/>
+    <rect x="888"  y="100" width="328" height="776" rx="14" fill="{c["band_b"]}" stroke="{c["band_border"]}" stroke-width="1.2"/>
+    <rect x="1228" y="100" width="208" height="776" rx="14" fill="{c["band_a"]}" stroke="{c["band_border"]}" stroke-width="1.2"/>
 
-    <text x="194"  y="128" text-anchor="middle" class="stage">1. INPUT &amp; REF PREP</text>
-    <text x="525"  y="128" text-anchor="middle" class="stage">2. QC, ALIGN &amp; MERGE</text>
-    <text x="773"  y="128" text-anchor="middle" class="stage">3. DEDUP &amp; INDEX</text>
-    <text x="1036" y="128" text-anchor="middle" class="stage">4. QUANT, COV &amp; QC</text>
-    <text x="1316" y="128" text-anchor="middle" class="stage">5. OUTPUTS</text>
+    <text x="202"  y="128" text-anchor="middle" class="stage">1. INPUT &amp; REF PREP</text>
+    <text x="541"  y="128" text-anchor="middle" class="stage">2. QC, ALIGN &amp; MERGE</text>
+    <text x="789"  y="128" text-anchor="middle" class="stage">3. DEDUP &amp; INDEX</text>
+    <text x="1052" y="128" text-anchor="middle" class="stage">4. QUANT, COV &amp; QC</text>
+    <text x="1332" y="128" text-anchor="middle" class="stage">5. OUTPUTS</text>
   </g>
 
   <!-- ====================================================================== -->
@@ -339,14 +340,15 @@ def build_svg(theme_name: str) -> str:
   <path class="line-dash" stroke="{c["reference"]}" d="{p_ref_mm2}"/>
   <path class="line-dash" stroke="{c["reference"]}" d="{p_ref_gtf}"/>
 
-  <!-- MULTIQC METRICS COLLECTOR (Cyan dashed overhead rail y=154 -> right gutter x=1204) -->
+  <!-- MULTIQC METRICS COLLECTOR (Cyan dashed overhead rail y=154 -> right gutter x=1220) -->
   <path class="line-dash" stroke="{c["qc"]}" d="{p_mqc_rail}"/>
   <path class="line-dash" stroke="{c["qc"]}" d="{p_mqc_bt2}"/>
   <path class="line-dash" stroke="{c["qc"]}" d="{p_mqc_picard}"/>
   <path class="line-dash" stroke="{c["qc"]}" d="{p_mqc_fc}"/>
 
-  <!-- SRA LINE (Amber) y=224 -> merges cleanly into Illumina (y=330) -->
-  {track(p_sra, c["sra"], "flow-fast")}
+  <!-- SRA / ENA ACCESSION LINE (Amber) y=224 -> feeds Illumina (y=330) & Nanopore (y=588) -->
+  {track(p_sra_ont_draw, c["sra"], "flow-fast")}
+  {track(p_sra_illumina, c["sra"], "flow-fast")}
 
   <!-- ILLUMINA PE/SE LINE (Green) y=330 -> merge -> Picard -> Index -->
   {track(p_illumina, c["illumina"], "flow-med")}
@@ -354,13 +356,13 @@ def build_svg(theme_name: str) -> str:
   <!-- NANOPORE ONT LINE (Purple) y=588 -> merge -> bypass Picard -> Index -->
   {track(p_nanopore, c["nanopore"], "flow-med")}
 
-  <!-- QUANTIFICATION & COVERAGE LINE (Rose) from Index (848, 456) -->
+  <!-- QUANTIFICATION & COVERAGE LINE (Rose) from Index (856, 456) -->
   {track(p_fc_all, c["quant"], "flow-med")}
   {track(p_fc_uniq_draw, c["quant"], "flow-med")}
   {track(p_bw_all, c["quant"], "flow-med")}
   {track(p_bw_uniq_draw, c["quant"], "flow-med")}
 
-  <!-- QC & ARCHIVAL LINE (Cyan) from Index (848, 488) -->
+  <!-- QC & ARCHIVAL LINE (Cyan) from Index (856, 488) -->
   {track(p_archive, c["qc"], "flow-med")}
   {track(p_qc_draw, c["qc"], "flow-med")}
 
@@ -375,71 +377,73 @@ def build_svg(theme_name: str) -> str:
   <!-- STATIONS                                                               -->
   <!-- ====================================================================== -->
   <g>
-    <!-- Stage 1: Inputs & Reference Prep -->
-    {station(82,  224, c["sra"],       "SRA",             "SRR / ERR / DRR",      "above")}
-    {station(196, 224, c["sra"],       "prefetch",        "vdb-validate",         "above")}
-    {station(308, 224, c["sra"],       "fasterq-dump",    "+ pigz",               "above")}
+    <!-- Stage 1: Inputs (SRA/ENA accessions, ENA FTP/HTTPS + Local FASTQs) & Reference Prep -->
+    {station(84,  224, c["sra"],       "SRA / ENA",       "SRR / ERR / DRR",      "above")}
+    {station(198, 224, c["sra"],       "prefetch",        "vdb-validate",         "above")}
+    {station(312, 224, c["sra"],       "fasterq-dump",    "+ pigz",               "above")}
 
-    {station(94,  330, c["illumina"],  "Illumina FASTQ",  "Local / HTTPS / FTP",  "below", dx=6)}
-    {station(266, 330, c["illumina"],  "CHECK_MD5",       "optional",             "below")}
+    {station(88,  330, c["illumina"],  "Illumina FASTQ",  "Local / ENA",          "below", dx=6)}
+    {station(206, 330, c["illumina"],  "DOWNLOAD",        "ENA FTP / HTTPS",      "above")}
+    {station(314, 330, c["illumina"],  "CHECK_MD5",       "optional",             "below", dx=-4)}
 
-    {station(94,  588, c["nanopore"],  "Nanopore FASTQ",  "Long reads (ONT)",     "below", dx=6)}
-    {station(266, 588, c["nanopore"],  "CHECK_MD5",       "optional",             "below")}
+    {station(88,  588, c["nanopore"],  "Nanopore FASTQ",  "Local / ENA ONT",      "below", dx=6)}
+    {station(206, 588, c["nanopore"],  "DOWNLOAD",        "ENA FTP / HTTPS",      "above")}
+    {station(314, 588, c["nanopore"],  "CHECK_MD5",       "optional",             "below", dx=-4)}
 
-    {station(92,  774, c["reference"], "FASTA + GTF",     ".fa/.gz & .gff3",      "below", dx=6)}
-    {station(206, 774, c["reference"], "gunzip + gffread","auto .gz & GFF3->GTF", "above", dx=-6)}
-    {station(318, 774, c["reference"], "VALIDATE_GTF",    "fail-fast check",      "below", dx=-4)}
-    {station(420, 774, c["reference"], "faidx + bt2-build","or --bowtie2_index",  "above", dx=-12)}
+    {station(90,  774, c["reference"], "FASTA + GTF",     ".fa/.gz & .gff3",      "below", dx=6)}
+    {station(206, 774, c["reference"], "gunzip + gffread","auto .gz & GFF3->GTF", "above", dx=-4)}
+    {station(320, 774, c["reference"], "VALIDATE_GTF",    "fail-fast check",      "below", dx=-4)}
+    {station(426, 774, c["reference"], "faidx + bt2-build","or --bowtie2_index",  "above", dx=-12)}
 
     <!-- Stage 2: Trimming, Alignment & Merge -->
-    {station(426, 330, c["illumina"],  "fastp",           "QC & trimming",        "below")}
-    {station(548, 330, c["illumina"],  "Bowtie2",         "align + @RG",          "below")}
-    {station(558, 588, c["nanopore"],  "minimap2",        "-x map-ont + @RG",     "below", dx=6)}
-    {interchange(640, 456, 488,        "samtools merge",  "multi-lane",           "above", dx=12)}
+    {station(438, 330, c["illumina"],  "fastp",           "QC & trimming",        "below")}
+    {station(560, 330, c["illumina"],  "Bowtie2",         "align + @RG",          "below")}
+    {station(570, 588, c["nanopore"],  "minimap2",        "-x map-ont + @RG",     "below", dx=8)}
+    {interchange(656, 456, 488,        "samtools merge",  "multi-lane",           "above", dx=12)}
 
     <!-- Stage 3: Dedup & Index -->
-    {station(760, 376, c["illumina"],  "Picard MarkDup",  "mark / opt. rm",       "above")}
-    {interchange(840, 456, 488,        "samtools index",  "BAM + BAI",            "below", dx=-22)}
+    {station(776, 376, c["illumina"],  "Picard MarkDup",  "mark / opt. rm",       "above")}
+    {interchange(856, 456, 488,        "samtools index",  "BAM + BAI",            "below", dx=-22)}
 
     <!-- Stage 4: Parallel Quantification, Coverage, QC & Archival -->
-    {station(974,  240, c["quant"],    "featureCounts (all)",    "-M -O / -L --primary", "above", dx=10)}
-    {station(1134, 240, c["quant"],    "Matrix + TPM",           "counts/TPM/RPKM",      "above")}
-    {station(1004, 342, c["quant"],    "featureCounts (unique)", "-Q MAPQ (10 / 60)",    "below", dx=14)}
+    {station(990,  240, c["quant"],    "featureCounts (all)",    "-M -O / -L --primary", "above", dx=10)}
+    {station(1150, 240, c["quant"],    "Matrix + TPM",           "counts/TPM/RPKM",      "above")}
+    {station(1020, 342, c["quant"],    "featureCounts (unique)", "-Q MAPQ (10 / 60)",    "below", dx=14)}
 
-    {station(1030, 456, c["quant"],    "bamCoverage (all)",      "RPKM / CPM bigWig",    "below")}
-    {station(1030, 574, c["quant"],    "bamCoverage (unique)",   "--minMappingQuality",  "below")}
+    {station(1046, 456, c["quant"],    "bamCoverage (all)",      "RPKM / CPM bigWig",    "below")}
+    {station(1046, 574, c["quant"],    "bamCoverage (unique)",   "--minMappingQuality",  "below")}
 
-    {station(976,  684, c["qc"],       "PUBLISH_BAM",            "opt. --save_bam",      "below", dx=6)}
-    {station(1126, 684, c["qc"],       "CRAM_ARCHIVE",           "verified CRAM",        "below")}
+    {station(992,  684, c["qc"],       "PUBLISH_BAM",            "opt. --save_bam",      "below", dx=6)}
+    {station(1142, 684, c["qc"],       "CRAM_ARCHIVE",           "6-check CRAM",         "below")}
 
-    {station(976,  794, c["qc"],       "samtools flagstat",      "alignment QC",         "below", dx=6)}
-    {station(1126, 794, c["qc"],       "samtools stats",         "insert & error",       "below", dx=4)}
+    {station(992,  794, c["qc"],       "samtools flagstat",      "alignment QC",         "below", dx=6)}
+    {station(1142, 794, c["qc"],       "samtools stats",         "insert & error",       "below", dx=4)}
 
     <!-- Stage 5: Final Outputs -->
-    {output_badge(1218, 240, "Counts / TPM / RPKM", "all & unique matrices",  c["quant"])}
-    {output_badge(1218, 456, "BigWig Tracks",       "all & unique coverage",  c["quant"])}
-    {output_badge(1218, 684, "BAM / Verified CRAM", "checksum + flagstat",    c["qc"])}
-    {output_badge(1218, 794, "MultiQC Report",      "+ software versions",    c["qc"])}
+    {output_badge(1236, 240, "Counts / TPM / RPKM", "all & unique matrices",  c["quant"])}
+    {output_badge(1236, 456, "BigWig Tracks",       "all & unique coverage",  c["quant"])}
+    {output_badge(1236, 684, "BAM / Verified CRAM", "6 checks + MD5 pass",    c["qc"])}
+    {output_badge(1236, 794, "MultiQC Report",      "+ QC flags & versions",  c["qc"])}
   </g>
 
   <!-- ====================================================================== -->
   <!-- TWO-ROW LEGEND BAR (crisp large text)                                  -->
   <!-- ====================================================================== -->
   <g transform="translate(24, 892)">
-    <rect width="1396" height="106" rx="14" fill="{c["legend_bg"]}" stroke="{c["legend_border"]}" stroke-width="1.2"/>
+    <rect width="1412" height="106" rx="14" fill="{c["legend_bg"]}" stroke="{c["legend_border"]}" stroke-width="1.2"/>
 
     <!-- Row 1 -->
     <line x1="34"  y1="34" x2="82"  y2="34" class="line" stroke="{c["illumina"]}"/>
-    <text x="96"   y="40" class="legend-txt">Illumina (PE / SE)</text>
+    <text x="96"   y="40" class="legend-txt">Illumina (Local / ENA)</text>
 
     <line x1="382" y1="34" x2="430" y2="34" class="line" stroke="{c["nanopore"]}"/>
-    <text x="444"  y="40" class="legend-txt">Nanopore (ONT)</text>
+    <text x="444"  y="40" class="legend-txt">Nanopore (Local / ENA)</text>
 
-    <line x1="726" y1="34" x2="774" y2="34" class="line" stroke="{c["sra"]}"/>
-    <text x="788"  y="40" class="legend-txt">NCBI SRA Download</text>
+    <line x1="736" y1="34" x2="784" y2="34" class="line" stroke="{c["sra"]}"/>
+    <text x="798"  y="40" class="legend-txt">SRA / ENA Accessions</text>
 
-    <line x1="1080" y1="34" x2="1128" y2="34" class="line" stroke="{c["reference"]}"/>
-    <text x="1142" y="40" class="legend-txt">Reference Prep</text>
+    <line x1="1096" y1="34" x2="1144" y2="34" class="line" stroke="{c["reference"]}"/>
+    <text x="1158" y="40" class="legend-txt">Reference Prep</text>
 
     <!-- Row 2 -->
     <line x1="34"  y1="76" x2="82"  y2="76" class="line" stroke="{c["quant"]}"/>
@@ -448,8 +452,8 @@ def build_svg(theme_name: str) -> str:
     <line x1="382" y1="76" x2="430" y2="76" class="line" stroke="{c["qc"]}"/>
     <text x="444"  y="82" class="legend-txt">QC, Archival &amp; MultiQC</text>
 
-    <line x1="726" y1="76" x2="774" y2="76" class="line-dash-s" stroke="{c["qc"]}"/>
-    <text x="788"  y="82" class="legend-txt">Metrics / Reference feed</text>
+    <line x1="736" y1="76" x2="784" y2="76" class="line-dash-s" stroke="{c["qc"]}"/>
+    <text x="798"  y="82" class="legend-txt">Metrics / Reference feed</text>
   </g>
 </svg>
 '''

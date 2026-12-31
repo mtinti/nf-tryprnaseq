@@ -52,6 +52,12 @@ workflow PIPELINE_INITIALISATION {
     if (params.write_cram && params.remove_duplicates) {
         error("--write_cram cannot be combined with --remove_duplicates true (CRAM archival preserves all reads).")
     }
+    if (params.remove_duplicates && params.skip_markduplicates) {
+        error("--remove_duplicates true cannot be combined with --skip_markduplicates true.")
+    }
+    if (params.publish_dir_mode == 'move') {
+        error("--publish_dir_mode 'move' is not supported because downstream tasks read published intermediate outputs; use 'copy' or 'symlink'.")
+    }
     if (params.bowtie2_index) {
         validateBowtie2IndexDir(params.bowtie2_index)
     }
@@ -96,6 +102,10 @@ workflow PIPELINE_COMPLETION {
     VALIDATION HELPERS
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 */
+
+def isRemoteUrl(String p) {
+    return (p ==~ /^(https?|ftp):\/\/.*/)
+}
 
 def resolveReadPath(String p) {
     if (p ==~ /^[a-zA-Z][a-zA-Z0-9+.-]*:\/\/.*/) {
@@ -185,24 +195,47 @@ def parseAndValidateSamplesheet(List raw_rows) {
 
         def payload
         def input_keys = []
+        def is_remote  = false
         if (is_sra) {
             payload = fq1_str
             input_keys << "sra:${fq1_str}"
         } else if (single_end) {
-            def f1 = resolveReadPath(fq1_str)
-            payload = [ f1 ]
-            input_keys << "file:${f1.toUriString()}"
+            if (isRemoteUrl(fq1_str)) {
+                is_remote = true
+                payload   = [ fq1_str ]
+                input_keys << "url:${fq1_str}"
+            } else {
+                def f1 = resolveReadPath(fq1_str)
+                payload = [ f1 ]
+                input_keys << "file:${f1.toUriString()}"
+            }
         } else {
-            def f1 = resolveReadPath(fq1_str)
-            def f2 = resolveReadPath(fq2_str)
-            payload = [ f1, f2 ]
-            input_keys << "file:${f1.toUriString()}"
-            input_keys << "file:${f2.toUriString()}"
+            def r1_remote = isRemoteUrl(fq1_str)
+            def r2_remote = isRemoteUrl(fq2_str)
+            if (r1_remote != r2_remote) {
+                error("Samplesheet row ${row_idx + 2} (sample '${sample_id}'): mixing local file and remote URL in fastq_1/fastq_2 is not supported.")
+            }
+            if (r1_remote) {
+                is_remote = true
+                payload   = [ fq1_str, fq2_str ]
+                input_keys << "url:${fq1_str}"
+                input_keys << "url:${fq2_str}"
+            } else {
+                def f1 = resolveReadPath(fq1_str)
+                def f2 = resolveReadPath(fq2_str)
+                payload = [ f1, f2 ]
+                input_keys << "file:${f1.toUriString()}"
+                input_keys << "file:${f2.toUriString()}"
+            }
         }
 
         def md5_keys = []
         if (md5_1) md5_keys << md5_1
         if (md5_2) md5_keys << md5_2
+
+        def mapq_unique = (read_type == 'nanopore' && params.min_mapping_quality_nanopore != null)
+            ? params.min_mapping_quality_nanopore
+            : params.min_mapping_quality
 
         grouped[sample_id] << [
             meta: [
@@ -212,9 +245,11 @@ def parseAndValidateSamplesheet(List raw_rows) {
                 single_end   : single_end,
                 strandedness : strandedness,
                 is_sra       : is_sra,
+                is_remote    : is_remote,
                 md5_1        : md5_1,
                 md5_2        : md5_2,
-                library      : library
+                library      : library,
+                mapq_unique  : mapq_unique
             ],
             payload    : payload,
             input_keys : input_keys,
@@ -263,19 +298,25 @@ def parseAndValidateSamplesheet(List raw_rows) {
         }
 
         def n_runs = entries.size()
+        def expected_lanes = (0..<n_runs).collect { idx ->
+            (n_runs == 1) ? sample_id : "${sample_id}_T${idx + 1}".toString()
+        }
         entries.eachWithIndex { e, idx ->
-            String lane_id = (n_runs == 1) ? sample_id : "${sample_id}_T${idx + 1}".toString()
+            String lane_id = expected_lanes[idx]
             if (n_runs > 1 && all_sample_ids.contains(lane_id)) {
                 error("Samplesheet error: generated lane ID '${lane_id}' for multi-run sample '${sample_id}' collides with another sample named '${lane_id}'.")
             }
             if (!assigned_lane_ids.add(lane_id)) {
                 error("Samplesheet error: duplicate lane ID '${lane_id}'.")
             }
+            String rg_lb = (e.meta.library ?: (params.rg_library_mode == 'row' ? "${lane_id}_lib" : "${sample_id}_lib")).toString()
             def lane_meta = e.meta + [
-                id        : lane_id,
-                sample_id : sample_id,
-                n_runs    : n_runs,
-                lane_idx  : idx + 1
+                id             : lane_id,
+                sample_id      : sample_id,
+                n_runs         : n_runs,
+                lane_idx       : idx + 1,
+                expected_lanes : expected_lanes,
+                rg_lb          : rg_lb
             ]
             output << [ lane_meta, e.payload ]
         }
