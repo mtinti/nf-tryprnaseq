@@ -1,0 +1,83 @@
+nextflow_process {
+
+    name "Test VALIDATE_BOWTIE2_INDEX matches or rejects pre-built Bowtie2 index against FASTA .fai"
+    script "../modules/local/validate_bowtie2_index/main.nf"
+    process "VALIDATE_BOWTIE2_INDEX"
+    tag "ci"
+
+    test("Matching Bowtie2 index passes validation") {
+
+        setup {
+            run("BOWTIE2_BUILD") {
+                script "../modules/nf-core/bowtie2/build/main.nf"
+                process {
+                    """
+                    input[0] = [ [ id: 'genome' ], file("${projectDir}/tests/testdata/genome/genome.fa") ]
+                    """
+                }
+            }
+            run("SAMTOOLS_FAIDX") {
+                script "../modules/nf-core/samtools/faidx/main.nf"
+                process {
+                    """
+                    input[0] = [ [ id: 'genome' ], file("${projectDir}/tests/testdata/genome/genome.fa"), [] ]
+                    input[1] = false
+                    """
+                }
+            }
+        }
+
+        when {
+            process {
+                """
+                input[0] = BOWTIE2_BUILD.out.index
+                input[1] = SAMTOOLS_FAIDX.out.fai.map { meta, fai -> [ meta, file("${projectDir}/tests/testdata/genome/genome.fa"), fai ] }
+                """
+            }
+        }
+
+        then {
+            assert process.success
+            assert path(process.out.report.get(0)).text.contains("status\tPASS")
+        }
+    }
+
+    test("Wrong-reference Bowtie2 index is rejected") {
+
+        setup {
+            def wrongFa = file("$outputDir/wrong_genome.fa")
+            wrongFa.text = ">wrong_chr\n" + ("ACGT" * 60) + "\n"
+
+            run("BOWTIE2_BUILD") {
+                script "../modules/nf-core/bowtie2/build/main.nf"
+                process {
+                    """
+                    input[0] = [ [ id: 'wrong' ], file("${wrongFa}") ]
+                    """
+                }
+            }
+            run("SAMTOOLS_FAIDX") {
+                script "../modules/nf-core/samtools/faidx/main.nf"
+                process {
+                    """
+                    input[0] = [ [ id: 'genome' ], file("${projectDir}/tests/testdata/genome/genome.fa"), [] ]
+                    input[1] = false
+                    """
+                }
+            }
+        }
+
+        when {
+            process {
+                """
+                input[0] = BOWTIE2_BUILD.out.index
+                input[1] = SAMTOOLS_FAIDX.out.fai.map { meta, fai -> [ meta, file("${projectDir}/tests/testdata/genome/genome.fa"), fai ] }
+                """
+            }
+        }
+
+        then {
+            assert process.failed
+        }
+    }
+}

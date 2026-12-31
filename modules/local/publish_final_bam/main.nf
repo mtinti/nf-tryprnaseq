@@ -8,7 +8,7 @@ process PUBLISH_FINAL_BAM {
         'biocontainers/coreutils:9.5' }"
 
     input:
-    tuple val(meta), path(bam, stageAs: "input.bam"), path(bai, stageAs: "input.bam.bai")
+    tuple val(meta), path(bam, stageAs: "staged_in/source.bam"), path(bai, stageAs: "staged_in/source.bam.bai")
 
     output:
     tuple val(meta), path("${prefix}.bam"), path("${prefix}.bam.bai"), emit: bam_bai
@@ -20,8 +20,8 @@ process PUBLISH_FINAL_BAM {
     script:
     prefix = task.ext.prefix ?: "${meta.id}"
     """
-    cp -L input.bam "${prefix}.bam"
-    cp -L input.bam.bai "${prefix}.bam.bai"
+    cp -L staged_in/source.bam "${prefix}.bam"
+    cp -L staged_in/source.bam.bai "${prefix}.bam.bai"
     """
 
     stub:

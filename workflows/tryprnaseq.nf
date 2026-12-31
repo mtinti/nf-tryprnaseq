@@ -10,6 +10,7 @@ include { SRATOOLS_FASTERQDUMP                             } from '../modules/nf
 include { CHECK_MD5                                        } from '../modules/local/check_md5/main'
 include { GFFREAD                                          } from '../modules/nf-core/gffread/main'
 include { VALIDATE_GTF                                     } from '../modules/local/validate_gtf/main'
+include { VALIDATE_BOWTIE2_INDEX                           } from '../modules/local/validate_bowtie2_index/main'
 include { SAMTOOLS_FAIDX                                   } from '../modules/nf-core/samtools/faidx/main'
 include { BOWTIE2_BUILD                                    } from '../modules/nf-core/bowtie2/build/main'
 include { FASTP                                            } from '../modules/nf-core/fastp/main'
@@ -69,7 +70,7 @@ workflow TRYPRNASEQ {
     )
     ch_fai_only      = SAMTOOLS_FAIDX.out.fai.map { _meta, fai -> fai }.first()
     ch_fasta_fai     = ch_fasta.combine(ch_fai_only).first()
-    ch_fasta_fai_gzi = ch_fasta_fai.map { meta, fasta, fai -> [ meta, fasta, fai, [] ] }
+    ch_fasta_fai_gzi = ch_fasta_fai.map { meta, fasta, fai -> [ meta, fasta, fai, [] ] }.first()
 
     if (params.gtf) {
         def gtf_raw = file(params.gtf, checkIfExists: true)
@@ -124,6 +125,14 @@ workflow TRYPRNASEQ {
     ch_sra_reads = SRATOOLS_FASTERQDUMP.out.reads
         .map { meta, reads ->
             def sorted_reads = (reads instanceof List) ? reads.sort { it.name } : [ reads ]
+            def expected_n   = (meta.read_type == 'paired') ? 2 : 1
+            if (sorted_reads.size() != expected_n) {
+                error(
+                    "SRA layout mismatch for sample '${meta.id}': declared read_type='${meta.read_type}' " +
+                    "(expected ${expected_n} FASTQ file(s)), but fasterq-dump returned ${sorted_reads.size()} file(s): " +
+                    "${sorted_reads.collect { it.name }}"
+                )
+            }
             [ meta, sorted_reads ]
         }
 
@@ -161,23 +170,34 @@ workflow TRYPRNASEQ {
         }
         .set { ch_reads_by_tech }
 
-    // Build Bowtie2 index ONLY when Illumina samples are present (starts immediately at T=0)
+    // Build or validate Bowtie2 index ONLY when Illumina samples are present
+    ch_has_illumina = ch_samplesheet
+        .filter { meta, _payload -> meta.read_type != 'nanopore' }
+        .count()
+        .filter { it > 0 }
+
     if (params.bowtie2_index) {
-        ch_bt2_index = Channel.value([ [ id: 'bowtie2' ], file(params.bowtie2_index, checkIfExists: true) ])
+        ch_bt2_index_raw = Channel.value([ [ id: 'bowtie2' ], file(params.bowtie2_index, checkIfExists: true) ])
+        VALIDATE_BOWTIE2_INDEX (
+            ch_bt2_index_raw.combine(ch_has_illumina).map { idx_meta, idx_dir, _n -> [ idx_meta, idx_dir ] },
+            ch_fasta_fai
+        )
+        ch_bt2_ready    = VALIDATE_BOWTIE2_INDEX.out.report.first()
+        ch_bt2_index    = ch_bt2_index_raw.combine(ch_bt2_ready).map { idx_meta, idx_dir, _ok -> [ idx_meta, idx_dir ] }.first()
+        ch_illumina_in  = ch_reads_by_tech.illumina
+            .combine(ch_bt2_ready)
+            .map { meta, reads, _ok -> [ meta, reads ] }
     } else {
-        ch_has_illumina = ch_samplesheet
-            .filter { meta, _payload -> meta.read_type != 'nanopore' }
-            .count()
-            .filter { it > 0 }
         BOWTIE2_BUILD (
             ch_fasta.combine(ch_has_illumina).map { meta, fasta, _n -> [ meta, fasta ] }
         )
-        ch_bt2_index = BOWTIE2_BUILD.out.index.first()
+        ch_bt2_index   = BOWTIE2_BUILD.out.index.first()
+        ch_illumina_in = ch_reads_by_tech.illumina
     }
 
     if (params.fastp_detect_adapter_for_pe) {
         FASTP (
-            ch_reads_by_tech.illumina.map { meta, reads -> [ meta, reads, [] ] },
+            ch_illumina_in.map { meta, reads -> [ meta, reads, [] ] },
             false,
             false,
             false
@@ -186,7 +206,7 @@ workflow TRYPRNASEQ {
         ch_multiqc_files = ch_multiqc_files.mix(FASTP.out.json.map { it[1] })
     } else {
         FASTP_COMPAT (
-            ch_reads_by_tech.illumina
+            ch_illumina_in
         )
         ch_trimmed_reads = FASTP_COMPAT.out.reads
         ch_multiqc_files = ch_multiqc_files.mix(FASTP_COMPAT.out.json.map { it[1] })
@@ -223,11 +243,12 @@ workflow TRYPRNASEQ {
                 single_end   : meta.single_end,
                 strandedness : meta.strandedness
             ]
-            [ groupKey(sample_meta, meta.n_runs), bam ]
+            [ groupKey(sample_meta, meta.n_runs), [ meta.lane_idx ?: 1, bam ] ]
         }
         .groupTuple()
-        .map { key, bams ->
-            [ key.getGroupTarget(), bams.sort { it.name } ]
+        .map { key, lane_bams ->
+            def ordered_bams = lane_bams.sort { it[0] }.collect { it[1] }
+            [ key.getGroupTarget(), ordered_bams ]
         }
         .branch { meta, bams ->
             multi  : bams.size() > 1
@@ -274,7 +295,27 @@ workflow TRYPRNASEQ {
     }
 
     if (params.write_cram) {
-        CRAM_ARCHIVE ( ch_bam_bai, ch_fasta_fai )
+        ch_cram_fastqs = ch_trimmed_reads
+            .mix(ch_reads_by_tech.nanopore)
+            .map { meta, reads ->
+                def rlist = (reads instanceof List) ? reads : [ reads ]
+                [ groupKey(meta.sample_id, meta.n_runs), [ meta.lane_idx ?: 1, meta.read_type, rlist ] ]
+            }
+            .groupTuple()
+            .map { key, items ->
+                def ordered   = items.sort { it[0] }
+                def read_type = ordered[0][1]
+                def fq1       = ordered.collect { it[2][0] }
+                def fq2       = (read_type == 'paired') ? ordered.collect { it[2][1] } : []
+                [ key.getGroupTarget(), fq1, fq2 ]
+            }
+
+        ch_cram_input = ch_bam_bai
+            .map { meta, bam, bai -> [ meta.id, meta, bam, bai ] }
+            .join(ch_cram_fastqs)
+            .map { _sid, meta, bam, bai, fq1, fq2 -> [ meta, bam, bai, fq1, fq2 ] }
+
+        CRAM_ARCHIVE ( ch_cram_input, ch_fasta_fai )
     }
 
     //
@@ -295,19 +336,27 @@ workflow TRYPRNASEQ {
     ch_multiqc_files = ch_multiqc_files.mix(FEATURECOUNTS_ALL.out.summary.map { it[1] })
 
     //
-    // 7. Cohort count / TPM / RPKM matrices (all & unique)
+    // 7. Cohort count / TPM / RPKM matrices + assignment QC (all & unique)
     //
     COUNTS_MERGE_TPM_ALL (
         'all',
         FEATURECOUNTS_ALL.out.counts.map { it[1] }.collect(),
-        params.fail_on_zero_counts
+        FEATURECOUNTS_ALL.out.summary.map { it[1] }.collect(),
+        params.fail_on_zero_counts,
+        params.min_assigned_fraction
     )
 
     COUNTS_MERGE_TPM_UNIQUE (
         'unique',
         FEATURECOUNTS_UNIQUE.out.counts.map { it[1] }.collect(),
-        params.fail_on_zero_counts
+        FEATURECOUNTS_UNIQUE.out.summary.map { it[1] }.collect(),
+        params.fail_on_zero_counts,
+        params.min_assigned_fraction
     )
+
+    ch_multiqc_files = ch_multiqc_files
+        .mix(COUNTS_MERGE_TPM_ALL.out.qc)
+        .mix(COUNTS_MERGE_TPM_UNIQUE.out.qc)
 
     //
     // 8. Coverage tracks (consistent with duplicate policy unless --coverage_ignore_duplicates)

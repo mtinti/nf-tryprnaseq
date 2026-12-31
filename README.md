@@ -1,5 +1,7 @@
 # mtinti/tryprnaseq
 
+[![Run nf-test](https://github.com/mtinti/tryprnaseq/actions/workflows/nf-test.yml/badge.svg)](https://github.com/mtinti/tryprnaseq/actions/workflows/nf-test.yml)
+
 ## Introduction
 
 **mtinti/tryprnaseq** is a lean Nextflow DSL2 RNA-seq pipeline built from pinned [nf-core/modules](https://nf-co.re/modules) for **kinetoplastid and intronless-genome organisms** (such as *Trypanosoma brucei*). It supports Illumina paired-end, Illumina single-end, and Oxford Nanopore long-read datasets from local files, HTTP/HTTPS/FTP URLs, or NCBI SRA accessions (`SRR`/`ERR`/`DRR`), producing genomic alignments, dual **all-reads** and **uniquely-mapped (MAPQ-filtered)** count/TPM/RPKM matrices, BigWig coverage tracks, optional verified CRAM archives, and an integrated MultiQC report.
@@ -26,7 +28,10 @@
 # Run deterministic synthetic test suite (Docker / Singularity / Conda)
 nextflow run . -profile test,docker --outdir results_test
 
-# Run with bit-for-bit compatibility against myRna-seq@46a4caf (VSG meta-analysis v2)
+# Run with compatibility profile targeting myRna-seq@46a4caf (VSG meta-analysis v2 settings:
+# Bowtie2 --very-sensitive --no-discordant --phred33, MAPQ 10 short / 60 ONT,
+# minimap2 -x splice -uf -k14 -G 10000, bamCoverage --ignoreDuplicates, verified CRAMs;
+# note: these match the VSG v2 study parameters, not the older config.yaml local/MAPQ 2 defaults)
 nextflow run . -profile myrnaseq_compat,singularity \
   --input samplesheet.csv \
   --fasta tb927_plus_427_v1.0.fa.gz \

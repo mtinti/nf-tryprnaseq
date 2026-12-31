@@ -123,9 +123,26 @@ def validateBowtie2IndexDir(String index_dir_path) {
     if (rev1_files.size() != 1) {
         error("--bowtie2_index directory '${index_dir_path}' must contain exactly one Bowtie2 index (*.rev.1.bt2 or *.rev.1.bt2l); found ${rev1_files.size()}.")
     }
+    def rev1_name = rev1_files[0].name
+    def ext       = rev1_name.endsWith('.bt2l') ? '.bt2l' : '.bt2'
+    def prefix    = rev1_name.substring(0, rev1_name.length() - ".rev.1${ext}".length())
+    def required_suffixes = [ ".1${ext}", ".2${ext}", ".3${ext}", ".4${ext}", ".rev.1${ext}", ".rev.2${ext}" ]
+    def missing_or_empty  = []
+    required_suffixes.each { suf ->
+        def f = file("${index_dir_path}/${prefix}${suf}")
+        if (!f.exists() || f.size() == 0) {
+            missing_or_empty << "${prefix}${suf}"
+        }
+    }
+    if (!missing_or_empty.isEmpty()) {
+        error("--bowtie2_index directory '${index_dir_path}' has an incomplete or empty Bowtie2 index for prefix '${prefix}'. Missing/empty files: ${missing_or_empty.join(', ')}")
+    }
 }
 
 def parseAndValidateSamplesheet(List raw_rows) {
+    if (!raw_rows || raw_rows.isEmpty()) {
+        error("Samplesheet error: CSV contains no sample rows (at least one sample is required).")
+    }
     def grouped = [:].withDefault { [] }
 
     raw_rows.eachWithIndex { row, row_idx ->
@@ -206,11 +223,14 @@ def parseAndValidateSamplesheet(List raw_rows) {
     }
 
     // Check for lane-ID collisions (e.g. sample 'A' with 2 rows -> 'A_T1' colliding with sample 'A_T1')
-    def all_sample_ids = grouped.keySet()
-    def assigned_lane_ids = [] as Set
+    // Convert all keys to plain java.lang.String so Groovy GString never bypasses Set membership!
+    def all_sample_ids     = grouped.keySet().collect { it.toString() } as Set
+    def assigned_lane_ids  = [] as Set
+    def global_seen_inputs = [:]
 
     def output = []
-    grouped.each { sample_id, entries ->
+    grouped.each { raw_sample_id, entries ->
+        def sample_id = raw_sample_id.toString()
         def read_types = entries.collect { it.meta.read_type }.unique()
         if (read_types.size() > 1) {
             error("Samplesheet error for sample '${sample_id}': multiple rows have conflicting read_type values: ${read_types}")
@@ -220,13 +240,19 @@ def parseAndValidateSamplesheet(List raw_rows) {
             error("Samplesheet error for sample '${sample_id}': multiple rows have conflicting strandedness values: ${strands}")
         }
 
-        // Prevent duplicate files, accessions, or identical MD5s across rows of the same sample
+        // Prevent duplicate files, accessions, or identical MD5s across rows of the same sample;
+        // warn (do not fail) if two distinct samples share an input file/accession.
         def seen_inputs = [] as Set
         def seen_md5s   = [] as Set
         entries.each { e ->
             e.input_keys.each { k ->
                 if (!seen_inputs.add(k)) {
                     error("Samplesheet error for sample '${sample_id}': duplicate input '${k}' across rows would double-count reads.")
+                }
+                if (global_seen_inputs.containsKey(k) && global_seen_inputs[k] != sample_id) {
+                    log.warn("Samplesheet warning: input '${k}' is used by both sample '${global_seen_inputs[k]}' and sample '${sample_id}'.")
+                } else {
+                    global_seen_inputs[k] = sample_id
                 }
             }
             e.md5_keys.each { m ->
@@ -238,7 +264,7 @@ def parseAndValidateSamplesheet(List raw_rows) {
 
         def n_runs = entries.size()
         entries.eachWithIndex { e, idx ->
-            def lane_id = (n_runs == 1) ? sample_id : "${sample_id}_T${idx + 1}"
+            String lane_id = (n_runs == 1) ? sample_id : "${sample_id}_T${idx + 1}".toString()
             if (n_runs > 1 && all_sample_ids.contains(lane_id)) {
                 error("Samplesheet error: generated lane ID '${lane_id}' for multi-run sample '${sample_id}' collides with another sample named '${lane_id}'.")
             }
@@ -248,7 +274,8 @@ def parseAndValidateSamplesheet(List raw_rows) {
             def lane_meta = e.meta + [
                 id        : lane_id,
                 sample_id : sample_id,
-                n_runs    : n_runs
+                n_runs    : n_runs,
+                lane_idx  : idx + 1
             ]
             output << [ lane_meta, e.payload ]
         }

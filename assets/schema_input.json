@@ -4,6 +4,7 @@
     "title": "mtinti/tryprnaseq pipeline - params.input schema",
     "description": "Schema for the samplesheet CSV provided with --input",
     "type": "array",
+    "minItems": 1,
     "items": {
         "type": "object",
         "properties": {

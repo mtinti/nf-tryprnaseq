@@ -9,13 +9,16 @@ process COUNTS_MERGE_TPM {
 
     input:
     val  prefix
-    path count_files
+    path count_files, stageAs: 'counts/*'
+    path summary_files, stageAs: 'summaries/*'
     val  fail_on_zero_counts
+    val  min_assigned_fraction
 
     output:
-    path "${prefix}_counts_matrix.tsv", emit: counts
-    path "${prefix}_tpm_matrix.tsv"   , emit: tpm
-    path "${prefix}_rpkm_matrix.tsv"  , emit: rpkm
+    path "${prefix}_counts_matrix.tsv"       , emit: counts
+    path "${prefix}_tpm_matrix.tsv"          , emit: tpm
+    path "${prefix}_rpkm_matrix.tsv"         , emit: rpkm
+    path "${prefix}_assignment_qc_mqc.tsv"   , emit: qc
     tuple val("${task.process}"), val('python'), eval("python3 --version | sed 's/Python //g'"), topic: versions, emit: versions_python
 
     when:
@@ -26,31 +29,30 @@ process COUNTS_MERGE_TPM {
     """
     python3 - << 'EOF'
 import csv
-import glob
 import sys
 from pathlib import Path
 
 prefix = "${prefix}"
 fail_on_zero = ${strict_zero}
-files = sorted(Path(p) for p in glob.glob("*"))
-files = [f for f in files if f.is_file() and f.name != "versions.yml" and not f.name.startswith(".")]
+min_assigned_frac = float(${min_assigned_fraction})
+
+count_dir = Path("counts")
+summary_dir = Path("summaries")
+files = sorted(f for f in count_dir.iterdir() if f.is_file() and not f.name.startswith("."))
 
 if not files:
     raise SystemExit("ERROR: No featureCounts files provided to COUNTS_MERGE_TPM")
 
-meta_cols = ["Geneid", "Chr", "Start", "End", "Strand", "Length"]
-ref_gene_order = None
-ref_gene_meta = None
-ref_file = None
-sample_counts = {}
-
-for fpath in files:
-    sample_name = fpath.name
+def derive_sample_name(filename: str) -> str:
+    sample_name = filename
     for suffix in (
+        ".featureCounts.tsv.summary",
+        ".featureCounts.txt.summary",
         ".featureCounts.tsv",
         ".featureCounts.txt",
         "_counts.txt",
         "_counts.tsv",
+        ".summary",
         ".txt",
         ".tsv",
     ):
@@ -61,6 +63,39 @@ for fpath in files:
         if sample_name.endswith(tag_suffix):
             sample_name = sample_name[: -len(tag_suffix)]
             break
+    return sample_name
+
+# Parse featureCounts .summary files for assigned vs total reads per sample
+summary_stats = {}
+if summary_dir.exists():
+    for spath in sorted(f for f in summary_dir.iterdir() if f.is_file() and not f.name.startswith(".")):
+        sname = derive_sample_name(spath.name)
+        assigned = 0.0
+        total = 0.0
+        with spath.open("r", encoding="utf-8") as fh:
+            sreader = csv.reader(fh, delimiter="\\t")
+            header = next(sreader, None)
+            if not header or len(header) != 2:
+                raise SystemExit(
+                    f"ERROR: Expected exactly 2 columns (Status + 1 sample) in summary '{spath.name}', got {len(header) if header else 0}"
+                )
+            for row in sreader:
+                if len(row) != 2:
+                    continue
+                val = float(row[1])
+                total += val
+                if row[0] == "Assigned":
+                    assigned = val
+        summary_stats[sname] = (assigned, total)
+
+meta_cols = ["Geneid", "Chr", "Start", "End", "Strand", "Length"]
+ref_gene_order = None
+ref_gene_meta = None
+ref_file = None
+sample_counts = {}
+
+for fpath in files:
+    sample_name = derive_sample_name(fpath.name)
 
     if sample_name in sample_counts:
         raise SystemExit(
@@ -71,12 +106,16 @@ for fpath in files:
         lines = [line for line in fh if not line.startswith("#")]
 
     reader = csv.DictReader(lines, delimiter="\\t")
-    if reader.fieldnames is None or len(reader.fieldnames) < 7:
-        raise SystemExit(f"ERROR: Unexpected featureCounts format in '{fpath.name}'")
-    for col in meta_cols:
-        if col not in reader.fieldnames:
-            raise SystemExit(f"ERROR: Missing required column '{col}' in '{fpath.name}'")
-    count_col = reader.fieldnames[-1]
+    if reader.fieldnames is None or len(reader.fieldnames) != 7:
+        raise SystemExit(
+            f"ERROR: Expected exactly 7 columns (6 metadata + 1 count column) in '{fpath.name}', "
+            f"found {len(reader.fieldnames) if reader.fieldnames else 0}: {reader.fieldnames}"
+        )
+    if list(reader.fieldnames[:6]) != meta_cols:
+        raise SystemExit(
+            f"ERROR: Unexpected featureCounts metadata header in '{fpath.name}': {reader.fieldnames[:6]}"
+        )
+    count_col = reader.fieldnames[6]
 
     cur_order = []
     cur_meta = {}
@@ -114,17 +153,6 @@ for fpath in files:
                     f"ERROR: Feature metadata mismatch for Geneid '{gid}' between "
                     f"'{ref_file}' ({ref_gene_meta[gid]}) and '{fpath.name}' ({cur_meta[gid]})"
                 )
-
-    total_assigned = sum(counts_for_sample.values())
-    if total_assigned <= 0:
-        msg = (
-            f"Sample '{sample_name}' ({fpath.name}) has 0 assigned reads across all features "
-            f"(check strandedness, reference genome, or swapped mates)."
-        )
-        if fail_on_zero:
-            raise SystemExit(f"ERROR: {msg}")
-        else:
-            print(f"WARNING: {msg}", file=sys.stderr)
 
     sample_counts[sample_name] = counts_for_sample
 
@@ -172,9 +200,62 @@ def write_matrix(out_path: str, data: dict, is_int_like: bool = False) -> None:
                     row.append(f"{val:.6f}")
             writer.writerow(row)
 
+# Always write cohort matrices first so one empty library never drops good samples
 write_matrix(f"{prefix}_counts_matrix.tsv", sample_counts, is_int_like=True)
 write_matrix(f"{prefix}_tpm_matrix.tsv", sample_tpm, is_int_like=False)
 write_matrix(f"{prefix}_rpkm_matrix.tsv", sample_rpkm, is_int_like=False)
+
+# Build per-sample assignment QC table for MultiQC & warning logs
+zero_samples = []
+low_samples = []
+qc_path = f"{prefix}_assignment_qc_mqc.tsv"
+with open(qc_path, "w", encoding="utf-8", newline="") as fh:
+    fh.write(f"# id: 'tryprnaseq_assignment_qc_{prefix}'\\n")
+    fh.write(f"# section_name: 'Feature Assignment QC ({prefix})'\\n")
+    fh.write(
+        f"# description: 'Per-sample featureCounts assignment totals and low-assignment flags "
+        f"(min_assigned_fraction = {min_assigned_frac:.2f}).'\\n"
+    )
+    fh.write("# plot_type: 'table'\\n")
+    writer = csv.writer(fh, delimiter="\\t", lineterminator="\\n")
+    writer.writerow(["Sample", "Assigned_Counts", "Summary_Assigned", "Summary_Total", "Assigned_Pct", "QC_Status"])
+    for s in samples:
+        count_sum = sum(sample_counts[s].values())
+        s_assigned, s_total = summary_stats.get(s, (count_sum, count_sum))
+        frac = (s_assigned / s_total) if s_total > 0 else 0.0
+        pct = 100.0 * frac
+        if count_sum <= 0 or s_assigned <= 0:
+            status = "ZERO_COUNTS"
+            zero_samples.append(s)
+            print(
+                f"WARNING: [{prefix}] Sample '{s}' has 0 assigned reads "
+                f"(summary total={int(s_total)}). Check strandedness, reference genome, MAPQ, or swapped mates.",
+                file=sys.stderr,
+            )
+        elif frac < min_assigned_frac:
+            status = "LOW_ASSIGNMENT"
+            low_samples.append((s, pct))
+            print(
+                f"WARNING: [{prefix}] Sample '{s}' has low feature assignment: "
+                f"{int(s_assigned)}/{int(s_total)} ({pct:.2f}% < {100.0 * min_assigned_frac:.2f}% threshold).",
+                file=sys.stderr,
+            )
+        else:
+            status = "PASS"
+        writer.writerow([
+            s,
+            int(count_sum) if float(count_sum).is_integer() else f"{count_sum:.2f}",
+            int(s_assigned) if float(s_assigned).is_integer() else f"{s_assigned:.2f}",
+            int(s_total) if float(s_total).is_integer() else f"{s_total:.2f}",
+            f"{pct:.2f}",
+            status,
+        ])
+
+if fail_on_zero and zero_samples:
+    raise SystemExit(
+        f"ERROR: [{prefix}] --fail_on_zero_counts is enabled and {len(zero_samples)} sample(s) "
+        f"had 0 assigned reads: {', '.join(zero_samples)}"
+    )
 EOF
     """
 
@@ -183,5 +264,6 @@ EOF
     touch "${prefix}_counts_matrix.tsv"
     touch "${prefix}_tpm_matrix.tsv"
     touch "${prefix}_rpkm_matrix.tsv"
+    touch "${prefix}_assignment_qc_mqc.tsv"
     """
 }

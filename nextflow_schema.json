@@ -162,8 +162,15 @@
                 },
                 "fail_on_zero_counts": {
                     "type": "boolean",
-                    "default": true,
-                    "description": "Fail the pipeline if any sample has 0 total assigned reads across all features."
+                    "default": false,
+                    "description": "Strict mode: fail the pipeline if any sample has 0 total assigned reads across all features (default false writes all matrices and flags zero/low samples in QC output and MultiQC)."
+                },
+                "min_assigned_fraction": {
+                    "type": "number",
+                    "default": 0.05,
+                    "minimum": 0.0,
+                    "maximum": 1.0,
+                    "description": "Minimum fraction of reads assigned by featureCounts before flagging a sample as LOW_ASSIGNMENT in the QC table and MultiQC report."
                 },
                 "save_bam": {
                     "type": "boolean",
