@@ -68,7 +68,13 @@ nextflow_process {
                 def cols = row.split('\t')
                 def dst = new File(pubRoot, cols[2])
                 dst.parentFile.mkdirs()
-                dst.text = "payload_${cols[2]}\n"
+                if (cols[2].endsWith('_matrix.tsv')) {
+                    dst.text = "Geneid\tChr\tStart\tEnd\tStrand\tLength\tS1\tS2\ng1\tchr1\t1\t100\t+\t100\t10\t20\n"
+                } else if (cols[2].endsWith('_assignment_qc_mqc.tsv')) {
+                    dst.text = "# id: 'qc'\nSample\tAssigned_Counts\tSummary_Assigned\tSummary_Total\tAssigned_Pct\tStatus\nS1\t10\t10\t10\t100.00\tPASS\nS2\t20\t20\t20\t100.00\tPASS\n"
+                } else {
+                    dst.text = "payload_${cols[2]}\n"
+                }
                 rowMap[cols[2]] = [ cols[0], cols[1], cols[2], dst.length() ]
             }
             ['S1', 'S2'].each { s ->
@@ -87,6 +93,13 @@ nextflow_process {
             def mqc = new File(pubRoot, 'multiqc/multiqc_report.html')
             mqc.parentFile.mkdirs()
             mqc.text = "<html>ok</html>\n"
+            def mqcSrc = new File(pubRoot, 'multiqc/multiqc_data/multiqc_sources.txt')
+            mqcSrc.parentFile.mkdirs()
+            mqcSrc.text = [
+                "Module\tSection\tSample Name\tSource",
+                "Samtools\tidxstats\tS1\t/work/S1.idxstats",
+                "Samtools\tidxstats\tS2\t/work/S2.idxstats"
+            ].join("\n") + "\n"
 
             def okProc = [
                 'python3', "${projectDir}/bin/verify_run_completeness.py",
@@ -107,7 +120,50 @@ nextflow_process {
             assert wrongSamplesProc.waitFor() != 0
             assert wrongSamplesProc.err.text.contains('missing expected deliverable')
 
-            // 2) Duplicate inventory row must fail
+            // 2) Same-length matrix header tamper (X1 instead of S1) must fail
+            def matF = new File(pubRoot, 'counts/all_counts_matrix.tsv')
+            def origMatTxt = matF.text
+            matF.text = origMatTxt.replace('\tS1\tS2\n', '\tX1\tS2\n')
+            def badHdrProc = [
+                'python3', "${projectDir}/bin/verify_run_completeness.py",
+                '--verify-outdir', pubRoot.toString(),
+                '--expected-samples', 'S1,S2',
+                '--expect-bam', '--expect-cram', '--expect-coverage'
+            ].execute()
+            assert badHdrProc.waitFor() != 0
+            assert badHdrProc.err.text.contains('Matrix sample header mismatch')
+            matF.text = origMatTxt
+
+            // 3) Deleting S1.cram.md5 AND its inventory row must fail even without --expected-samples
+            def trimmedInv = new File(pubRoot, 'pipeline_info/trimmed_inventory.tsv')
+            trimmedInv.text = pubInv.readLines().findAll { !it.contains('cram/S1.cram.md5') }.join('\n') + '\n'
+            def noMd5Proc = [
+                'python3', "${projectDir}/bin/verify_run_completeness.py",
+                '--verify-outdir', pubRoot.toString(),
+                '--inventory', trimmedInv.toString()
+            ].execute()
+            assert noMd5Proc.waitFor() != 0
+            assert noMd5Proc.err.text.contains('Incomplete CRAM inventory')
+
+            // 4) Colliding MultiQC source attribution must fail
+            def origSrcTxt = mqcSrc.text
+            mqcSrc.text = [
+                "Module\tSection\tSample Name\tSource",
+                "Samtools\tidxstats\tS1\t/work/S1.idxstats",
+                "Samtools\tidxstats\tS1\t/work/S1.merged.idxstats"
+            ].join("\n") + "\n"
+            def badMqcProc = [
+                'python3', "${projectDir}/bin/verify_run_completeness.py",
+                '--verify-outdir', pubRoot.toString(),
+                '--expected-samples', 'S1,S2',
+                '--expect-bam', '--expect-cram', '--expect-coverage',
+                '--require-file', 'multiqc/multiqc_report.html'
+            ].execute()
+            assert badMqcProc.waitFor() != 0
+            assert badMqcProc.err.text.contains('MultiQC')
+            mqcSrc.text = origSrcTxt
+
+            // 5) Duplicate inventory row must fail
             def dupInv = new File(pubRoot, 'pipeline_info/dup_inventory.tsv')
             def origInvLines = pubInv.readLines()
             dupInv.text = (origInvLines + [ origInvLines[1] ]).join('\n') + '\n'
@@ -119,7 +175,7 @@ nextflow_process {
             assert dupProc.waitFor() != 0
             assert dupProc.err.text.contains('Duplicate relpath')
 
-            // 3) Same-size 1-byte bit flip in published CRAM must fail MD5 verification
+            // 6) Same-size 1-byte bit flip in published CRAM must fail MD5 verification
             def cramF = new File(pubRoot, 'cram/S1.cram')
             def origCramBytes = cramF.bytes
             def flipped = java.util.Arrays.copyOf(origCramBytes, origCramBytes.length)
@@ -135,7 +191,7 @@ nextflow_process {
             assert corruptProc.err.text.contains('MD5 mismatch for cram/S1.cram')
             cramF.bytes = origCramBytes
 
-            // 4) Delete one published bigWig (simulating disabled publishDir) -> must fail
+            // 7) Delete one published bigWig (simulating disabled publishDir) -> must fail
             assert new File(pubRoot, 'coverage/unique/S1_unique.bigWig').delete()
             def missProc = [
                 'python3', "${projectDir}/bin/verify_run_completeness.py",

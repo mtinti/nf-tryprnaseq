@@ -357,7 +357,7 @@ def toolBibliographyText(boolean include_nanoplot) {
     return reference_text
 }
 
-def methodsDescriptionText(mqc_methods_yaml, boolean include_nanoplot) {
+def methodsDescriptionText(mqc_methods_yaml, boolean include_nanoplot, List missing_nanoplot_lanes) {
     def meta = [:]
     meta.workflow = workflow.toMap()
     meta["manifest_map"] = workflow.manifest.toMap()
@@ -372,7 +372,11 @@ def methodsDescriptionText(mqc_methods_yaml, boolean include_nanoplot) {
     } else meta["doi_text"] = ""
     meta["nodoi_text"] = meta.manifest_map.doi ? "" : "<li>If available, make sure to update the text to include the Zenodo DOI of version of the pipeline used. </li>"
 
-    meta["tool_citations"] = toolCitationText(include_nanoplot)
+    def citations = toolCitationText(include_nanoplot)
+    if (missing_nanoplot_lanes && !missing_nanoplot_lanes.isEmpty()) {
+        citations = "${citations} Optional NanoPlot read QC was omitted for lane(s): ${missing_nanoplot_lanes.join(', ')}."
+    }
+    meta["tool_citations"] = citations
     meta["tool_bibliography"] = toolBibliographyText(include_nanoplot)
 
     def methods_text = mqc_methods_yaml.text

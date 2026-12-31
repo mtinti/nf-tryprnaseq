@@ -11,14 +11,40 @@ report_section_order:
 export_plots: true
 disable_version_detection: true
 
-# Scope filename cleanup strictly to tool-added suffixes (never truncate sample IDs
-# containing _all, _unique, .markdup, or .merged in the middle of a name).
-extra_fn_clean_exts:
+# Derive sample/lane labels directly from tool output filenames (not internal
+# FASTQ paths or BAM column headers) so every module maps 1:1 to literal IDs.
+use_filename_as_sample_name:
+  - fastp
+  - featurecounts
+  - picard
+
+# Explicitly define ONLY the end-anchored suffixes emitted by this pipeline
+# (replacing MultiQC's broad defaults so literal sample IDs containing _all,
+# _unique, .merged, or .markdup are preserved verbatim across all modules).
+fn_clean_exts:
+  - type: regex
+    pattern: '_NanoStats\.txt$'
+  - type: regex
+    pattern: '\.fastp\.json$'
+  - type: regex
+    pattern: '\.bowtie2\.log$'
+  - type: regex
+    pattern: '\.picard_md\.metrics\.txt$'
+  - type: regex
+    pattern: '\.flagstat$'
+  - type: regex
+    pattern: '\.idxstats$'
+  - type: regex
+    pattern: '\.stats$'
   - type: regex
     pattern: '_all\.featureCounts\.tsv\.summary$'
   - type: regex
     pattern: '_unique\.featureCounts\.tsv\.summary$'
   - type: regex
-    pattern: '\.markdup(?:\.metrics\.txt|\.bam)?$'
+    pattern: '\.picard_md\.bam$'
   - type: regex
-    pattern: '\.merged(?:\.bam)?$'
+    pattern: '\.lane_merged\.bam$'
+  - type: regex
+    pattern: '\.bam$'
+
+fn_clean_trim: []

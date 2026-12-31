@@ -10,9 +10,11 @@ Two modes:
 2. Publication-check mode (`--verify-outdir <OUTDIR> [--inventory <TSV>]`):
    Invoked by a cluster launcher *after* Nextflow exits 0 to confirm every
    inventory entry was actually published under `<OUTDIR>` with matching byte
-   size, no duplicate rows, valid CRAM/CRAI MD5 digests and 6-check pass status,
-   and (when `--expected-samples` is provided) exact match against the expected
-   deliverable set reconstructed independently from the launch options.
+   size, no duplicate rows, complete CRAM archive evidence (all 5 files,
+   CRAM/CRAI MD5 digests, and 6-check pass status), MultiQC source mapping
+   integrity when MultiQC is required, and (when `--expected-samples` is
+   provided) exact match against both the reconstructed deliverable set and
+   all 6 published count/TPM/RPKM matrix headers + 2 assignment QC tables.
 """
 
 from __future__ import annotations
@@ -24,12 +26,27 @@ import sys
 from collections import Counter
 from pathlib import Path
 
+from check_multiqc_sources import check_sources_file
+
 CRAM_CHECKS = ("file_end", "index", "read_count", "read_content", "reference", "alignments")
+CRAM_SUFFIXES = (".cram", ".cram.crai", ".cram.md5", ".cram_check.tsv", ".cram_reference.tsv")
+MATRIX_RELPATHS = (
+    "counts/all_counts_matrix.tsv",
+    "counts/all_tpm_matrix.tsv",
+    "counts/all_rpkm_matrix.tsv",
+    "counts/unique_counts_matrix.tsv",
+    "counts/unique_tpm_matrix.tsv",
+    "counts/unique_rpkm_matrix.tsv",
+)
+QC_TABLE_RELPATHS = (
+    "counts/all_assignment_qc_mqc.tsv",
+    "counts/unique_assignment_qc_mqc.tsv",
+)
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p = argparse.ArgumentParser(description=__doc__)
-    # Shared expectation options (required in task mode; optional independent cross-check in --verify-outdir mode)
+    # Shared expectation options (required in task mode; independent cross-check in --verify-outdir mode)
     p.add_argument("--expected-samples", default="", help="Comma-separated expected sample IDs")
     p.add_argument("--expect-bam", action="store_true", help="Require bam/<sample>.bam + .bai")
     p.add_argument("--expect-cram", action="store_true", help="Require all 5 cram/<sample>.* archive files")
@@ -93,7 +110,7 @@ def expected_deliverables(
                 rows.append(("bam", s, f"{s}.{ext}", f"bam/{s}.{ext}"))
     if expect_cram:
         for s in samples:
-            for suf in (".cram", ".cram.crai", ".cram.md5", ".cram_check.tsv", ".cram_reference.tsv"):
+            for suf in CRAM_SUFFIXES:
                 rows.append(("cram", s, f"{s}{suf}", f"cram/{s}{suf}"))
     if expect_coverage:
         for s in samples:
@@ -179,12 +196,25 @@ def md5_file(path: Path) -> str:
     return h.hexdigest()
 
 
-def verify_cram_integrity(outdir: Path, sample: str, errors: list[str]) -> None:
+def verify_cram_integrity(
+    outdir: Path,
+    sample: str,
+    seen_relpaths: set[str],
+    errors: list[str],
+) -> None:
     cram_dir = outdir / "cram"
-    md5_path = cram_dir / f"{sample}.cram.md5"
-    chk_path = cram_dir / f"{sample}.cram_check.tsv"
 
-    if chk_path.is_file():
+    # Every observed CRAM sample must have all 5 archive deliverables in inventory AND on disk.
+    for suf in CRAM_SUFFIXES:
+        rel = f"cram/{sample}{suf}"
+        if rel not in seen_relpaths:
+            errors.append(f"Incomplete CRAM inventory for '{sample}': missing {rel}")
+        target = outdir / rel
+        if not target.is_file() or target.stat().st_size == 0:
+            errors.append(f"Missing or empty CRAM archive file on disk: {rel}")
+
+    chk_path = cram_dir / f"{sample}.cram_check.tsv"
+    if chk_path.is_file() and chk_path.stat().st_size > 0:
         with chk_path.open("r", encoding="utf-8") as fh:
             reader = csv.DictReader(fh, delimiter="\t")
             observed = Counter((row.get("check", ""), row.get("result", "")) for row in reader)
@@ -192,7 +222,8 @@ def verify_cram_integrity(outdir: Path, sample: str, errors: list[str]) -> None:
         if observed != expected:
             errors.append(f"CRAM check failure or unexpected rows in cram/{sample}.cram_check.tsv")
 
-    if md5_path.is_file():
+    md5_path = cram_dir / f"{sample}.cram.md5"
+    if md5_path.is_file() and md5_path.stat().st_size > 0:
         recorded: dict[str, str] = {}
         for line in md5_path.read_text(encoding="utf-8").splitlines():
             parts = line.strip().split()
@@ -221,6 +252,37 @@ def verify_cram_integrity(outdir: Path, sample: str, errors: list[str]) -> None:
                 errors.append(
                     f"MD5 mismatch for cram/{fname}: expected {exp_digest}, actual {act_digest}"
                 )
+
+
+def verify_cohort_tables(outdir: Path, expected_samples: list[str], errors: list[str]) -> None:
+    for rel in MATRIX_RELPATHS:
+        path = outdir / rel
+        if not path.is_file() or path.stat().st_size == 0:
+            errors.append(f"Published matrix missing or empty: {rel}")
+            continue
+        with path.open("r", encoding="utf-8") as fh:
+            header = next(csv.reader(fh, delimiter="\t"), [])
+        observed_samples = header[6:]
+        if observed_samples != expected_samples:
+            errors.append(
+                f"Matrix sample header mismatch in {rel}: expected {expected_samples}, found {observed_samples}"
+            )
+
+    for rel in QC_TABLE_RELPATHS:
+        path = outdir / rel
+        if not path.is_file() or path.stat().st_size == 0:
+            errors.append(f"Published assignment QC table missing or empty: {rel}")
+            continue
+        lines = [line for line in path.read_text(encoding="utf-8").splitlines() if line.strip() and not line.startswith("#")]
+        if len(lines) < 2:
+            errors.append(f"Published assignment QC table has no sample rows: {rel}")
+            continue
+        rows = list(csv.reader(lines[1:], delimiter="\t"))
+        observed_samples = sorted(row[0] for row in rows if row)
+        if observed_samples != expected_samples:
+            errors.append(
+                f"Assignment QC sample mismatch in {rel}: expected {expected_samples}, found {observed_samples}"
+            )
 
 
 def run_verify_outdir_mode(args: argparse.Namespace) -> int:
@@ -279,7 +341,7 @@ def run_verify_outdir_mode(args: argparse.Namespace) -> int:
     if checked == 0:
         errors.append(f"Inventory file contains zero entries: {inv_path}")
 
-    # Independently verify expected deliverable set when --expected-samples is supplied
+    # Independently verify expected deliverables + cohort matrix/QC headers when --expected-samples is supplied
     if args.expected_samples.strip():
         try:
             expected_samples = parse_expected_samples(args.expected_samples)
@@ -298,15 +360,20 @@ def run_verify_outdir_mode(args: argparse.Namespace) -> int:
             errors.append(f"Inventory missing expected deliverable(s): {[r[2] for r in missing_rows]}")
         if extra_rows:
             errors.append(f"Inventory has unexpected or duplicate deliverable(s): {[r[2] for r in extra_rows]}")
+        verify_cohort_tables(outdir, expected_samples, errors)
 
-    # Verify CRAM/CRAI MD5 digests and 6-check status for every archived sample
+    # Verify complete 5-file CRAM archive + MD5 digests + 6-check status for every observed archive
     for sample in sorted(cram_samples):
-        verify_cram_integrity(outdir, sample, errors)
+        verify_cram_integrity(outdir, sample, seen_relpaths, errors)
 
     for extra_rel in args.require_file:
         target = outdir / extra_rel
         if not target.is_file() or target.stat().st_size == 0:
             errors.append(f"Required post-run file missing or empty: {extra_rel}")
+        elif extra_rel == "multiqc/multiqc_report.html":
+            mqc_sources = outdir / "multiqc" / "multiqc_data" / "multiqc_sources.txt"
+            _n, mqc_errors = check_sources_file(mqc_sources)
+            errors.extend(mqc_errors)
 
     if errors:
         for e in errors:

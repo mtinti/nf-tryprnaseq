@@ -31,10 +31,11 @@ include { SUBREAD_FEATURECOUNTS as FEATURECOUNTS_ALL       } from '../modules/nf
 include { SUBREAD_FEATURECOUNTS as FEATURECOUNTS_UNIQUE    } from '../modules/nf-core/subread/featurecounts/main'
 include { COUNTS_MERGE_TPM as COUNTS_MERGE_TPM_ALL         } from '../modules/local/counts_merge_tpm/main'
 include { COUNTS_MERGE_TPM as COUNTS_MERGE_TPM_UNIQUE      } from '../modules/local/counts_merge_tpm/main'
-include { DEEPTOOLS_BAMCOVERAGE as BAMCOVERAGE_ALL         } from '../modules/nf-core/deeptools/bamcoverage/main'
-include { DEEPTOOLS_BAMCOVERAGE as BAMCOVERAGE_UNIQUE      } from '../modules/nf-core/deeptools/bamcoverage/main'
+include { BAMCOVERAGE_SAFE as BAMCOVERAGE_ALL              } from '../modules/local/bamcoverage_safe/main'
+include { BAMCOVERAGE_SAFE as BAMCOVERAGE_UNIQUE           } from '../modules/local/bamcoverage_safe/main'
 include { VERIFY_RUN_COMPLETENESS                          } from '../modules/local/verify_run_completeness/main'
 include { MULTIQC                                          } from '../modules/nf-core/multiqc/main'
+include { VERIFY_MULTIQC                                   } from '../modules/local/verify_multiqc/main'
 include { paramsSummaryMap                                 } from 'plugin/nf-schema'
 include { paramsSummaryMultiqc                             } from '../subworkflows/nf-core/utils_nfcore_pipeline'
 include { softwareVersionsToYAML                           } from '../subworkflows/nf-core/utils_nfcore_pipeline'
@@ -557,13 +558,22 @@ workflow TRYPRNASEQ {
         ch_multiqc_custom_methods_description = params.multiqc_methods_description ?
             file(params.multiqc_methods_description, checkIfExists: true) :
             file("${projectDir}/assets/methods_description_template.yml", checkIfExists: true)
-        ch_has_nanoplot = ch_samplesheet
+        ch_nanoplot_expected_csv = ch_samplesheet
             .filter { meta, _payload -> meta.read_type == 'nanopore' && !params.skip_nanoplot }
-            .count()
-            .map { it > 0 }
-        ch_methods_description = ch_has_nanoplot
-            .map { include_nanoplot ->
-                methodsDescriptionText(ch_multiqc_custom_methods_description, include_nanoplot)
+            .map { meta, _payload -> meta.id.toString() }
+            .toSortedList()
+            .map { it.join(',') }
+        ch_nanoplot_succeeded_csv = NANOPLOT.out.txt
+            .map { meta, _txt_files -> meta.id.toString() }
+            .toSortedList()
+            .map { it.join(',') }
+        ch_methods_description = ch_nanoplot_expected_csv
+            .combine(ch_nanoplot_succeeded_csv)
+            .map { exp_csv, ok_csv ->
+                def exp_lanes = exp_csv ? exp_csv.tokenize(',') : []
+                def ok_lanes  = ok_csv  ? ok_csv.tokenize(',')  : []
+                def missing   = exp_lanes.findAll { !(it in ok_lanes) }
+                methodsDescriptionText(ch_multiqc_custom_methods_description, !ok_lanes.isEmpty(), missing)
             }
 
         ch_multiqc_files = ch_multiqc_files.mix(ch_collated_versions)
@@ -582,6 +592,7 @@ workflow TRYPRNASEQ {
             [],
             []
         )
+        VERIFY_MULTIQC ( MULTIQC.out.data )
         ch_multiqc_report = MULTIQC.out.report.toList()
     }
 

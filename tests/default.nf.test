@@ -736,19 +736,25 @@ nextflow_pipeline {
         }
     }
 
-    test("Multi-lane Nanopore with _unique sample suffix preserves distinct MultiQC NanoStat and idxstats attribution") {
+    test("Multi-lane Nanopore with _unique/.merged/.markdup IDs preserves MultiQC attribution and zero-unique bigWig") {
 
         setup {
             def tmpDir = file("$outputDir/ont_multilane")
             tmpDir.mkdirs()
-            // Split first 54 reads into 3 unequal disjoint FASTQs (9, 15, 30) across ONT_case and ONT_case_unique (2 lanes)
+            // Split all 60 ont_long reads into 5 disjoint FASTQs:
+            // - ONT_case (9 reads)
+            // - ONT_case_unique T1 (15 reads) + T2 (24 reads)
+            // - ONT_case.markdup (6 reads)
+            // - ONT_case.merged (final 6 reads = ontMidA MAPQ 26-29 -> non-zero 'all' bigWig, 0-read 'unique' bigWig at MAPQ 60!)
             def splitCmd = [
                 "python3", "-c",
                 "import gzip; " +
                 "lines = gzip.open('${projectDir}/tests/testdata/reads/ont_long.fastq.gz', 'rt').readlines(); " +
                 "gzip.open('${tmpDir}/ont_case.fastq.gz', 'wt').writelines(lines[0:9*4]); " +
                 "gzip.open('${tmpDir}/ont_u_t1.fastq.gz', 'wt').writelines(lines[9*4:24*4]); " +
-                "gzip.open('${tmpDir}/ont_u_t2.fastq.gz', 'wt').writelines(lines[24*4:54*4])"
+                "gzip.open('${tmpDir}/ont_u_t2.fastq.gz', 'wt').writelines(lines[24*4:48*4]); " +
+                "gzip.open('${tmpDir}/ont_md.fastq.gz', 'wt').writelines(lines[48*4:54*4]); " +
+                "gzip.open('${tmpDir}/ont_mg.fastq.gz', 'wt').writelines(lines[54*4:60*4])"
             ]
             def proc = splitCmd.execute()
             assert proc.waitFor() == 0
@@ -757,7 +763,9 @@ nextflow_pipeline {
                 "sample,fastq_1,fastq_2,read_type,strandedness,md5_1,md5_2",
                 "ONT_case,${tmpDir}/ont_case.fastq.gz,,nanopore,forward,,",
                 "ONT_case_unique,${tmpDir}/ont_u_t1.fastq.gz,,nanopore,forward,,",
-                "ONT_case_unique,${tmpDir}/ont_u_t2.fastq.gz,,nanopore,forward,,"
+                "ONT_case_unique,${tmpDir}/ont_u_t2.fastq.gz,,nanopore,forward,,",
+                "ONT_case.markdup,${tmpDir}/ont_md.fastq.gz,,nanopore,forward,,",
+                "ONT_case.merged,${tmpDir}/ont_mg.fastq.gz,,nanopore,forward,,"
             ].join("\n") + "\n"
         }
 
@@ -768,7 +776,7 @@ nextflow_pipeline {
                 fasta         = "${projectDir}/tests/testdata/genome/genome.fa"
                 gtf           = "${projectDir}/tests/testdata/genome/annotation.gtf"
                 gff           = null
-                skip_coverage = true
+                skip_coverage = false
             }
         }
 
@@ -790,46 +798,74 @@ nextflow_pipeline {
             def nanoSources = srcLines.findAll { it[0] == 'NanoStat' }.collectEntries { [ it[2], new File(it[3]).name ] }
             def idxSources  = srcLines.findAll { it[0] == 'Samtools' && it[1] == 'idxstats' }.collectEntries { [ it[2], new File(it[3]).name ] }
 
+            def mgAllBw  = readBigWigSummary(file("$outputDir/coverage/all/ONT_case.merged_all.bigWig"))
+            def mgUniqBw = readBigWigSummary(file("$outputDir/coverage/unique/ONT_case.merged_unique.bigWig"))
+
             assertAll(
-                { assert file("$outputDir/qc/nanoplot/ONT_case_NanoStats.txt").size() > 0 },
-                { assert file("$outputDir/qc/nanoplot/ONT_case_unique_T1_NanoStats.txt").size() > 0 },
-                { assert file("$outputDir/qc/nanoplot/ONT_case_unique_T2_NanoStats.txt").size() > 0 },
-                { assert file("$outputDir/qc/samtools/idxstats/ONT_case.idxstats").size() > 0 },
-                { assert file("$outputDir/qc/samtools/idxstats/ONT_case_unique.idxstats").size() > 0 },
-                { assert nanoCounts == [ 'ONT_case': 9.0d, 'ONT_case_unique_T1': 15.0d, 'ONT_case_unique_T2': 30.0d ] },
+                { assert nanoCounts == [
+                    'ONT_case'          : 9.0d,
+                    'ONT_case_unique_T1': 15.0d,
+                    'ONT_case_unique_T2': 24.0d,
+                    'ONT_case.markdup'  : 6.0d,
+                    'ONT_case.merged'   : 6.0d
+                ] },
                 {
                     assert nanoSources == [
                         'ONT_case'          : 'ONT_case_NanoStats.txt',
                         'ONT_case_unique_T1': 'ONT_case_unique_T1_NanoStats.txt',
-                        'ONT_case_unique_T2': 'ONT_case_unique_T2_NanoStats.txt'
+                        'ONT_case_unique_T2': 'ONT_case_unique_T2_NanoStats.txt',
+                        'ONT_case.markdup'  : 'ONT_case.markdup_NanoStats.txt',
+                        'ONT_case.merged'   : 'ONT_case.merged_NanoStats.txt'
                     ]
                 },
                 {
                     assert idxSources == [
-                        'ONT_case'       : 'ONT_case.idxstats',
-                        'ONT_case_unique': 'ONT_case_unique.idxstats'
+                        'ONT_case'        : 'ONT_case.idxstats',
+                        'ONT_case_unique' : 'ONT_case_unique.idxstats',
+                        'ONT_case.markdup': 'ONT_case.markdup.idxstats',
+                        'ONT_case.merged' : 'ONT_case.merged.idxstats'
                     ]
                 },
                 {
                     def idxSamples = mqcIdx.readLines().drop(1).collect { it.split('\t')[0] }.sort()
-                    assert idxSamples == ['ONT_case', 'ONT_case_unique']
+                    assert idxSamples == ['ONT_case', 'ONT_case.markdup', 'ONT_case.merged', 'ONT_case_unique']
+                },
+                // Nonempty ONT_case.merged has mapped reads in 'all' bigWig, 0 qualifying reads at MAPQ 60 -> valid all-zero 'unique' bigWig
+                { assert mgAllBw.basesCovered == 13500 && mgAllBw.sumData > 0.0 },
+                { assert mgUniqBw.basesCovered == 13500 && mgUniqBw.sumData == 0.0 },
+                {
+                    def proc = [
+                        'python3', "${projectDir}/bin/verify_run_completeness.py",
+                        '--verify-outdir', "$outputDir",
+                        '--expected-samples', 'ONT_case,ONT_case.markdup,ONT_case.merged,ONT_case_unique',
+                        '--expect-bam', '--expect-coverage',
+                        '--require-file', 'multiqc/multiqc_report.html'
+                    ].execute()
+                    assert proc.waitFor() == 0 : proc.err.text
                 }
             )
         }
     }
 
-    test("Empty Nanopore sample does not abort cohort in NANOPLOT; good sample finishes and empty sample is flagged ZERO_COUNTS") {
+    test("Empty Nanopore and unmapped Illumina samples succeed with coverage enabled (all-zero bigWigs + omitted NanoPlot note)") {
 
         setup {
             def tmpDir = file("$outputDir/ont_empty")
             tmpDir.mkdirs()
             def mkEmpty = [ "python3", "-c", "import gzip; gzip.open('${tmpDir}/empty.fastq.gz', 'wt').write('')" ].execute()
             assert mkEmpty.waitFor() == 0
+            def unmFq = file("$tmpDir/unmapped.fastq")
+            def seq = "ACGTACGTAC" * 7 + "ACGTA"
+            def qual = "I" * 75
+            unmFq.text = (1..4).collect { i -> "@unmapped_${i}\n${seq}\n+\n${qual}" }.join("\n") + "\n"
+            assert ["bash", "-c", "gzip -f '${unmFq}'"].execute().waitFor() == 0
+
             def csv = file("$tmpDir/ont_mixed.csv")
             csv.text = [
                 "sample,fastq_1,fastq_2,read_type,strandedness,md5_1,md5_2",
                 "ONT_GOOD,${projectDir}/tests/testdata/reads/ont_long.fastq.gz,,nanopore,forward,,",
-                "ONT_EMPTY,${tmpDir}/empty.fastq.gz,,nanopore,forward,,"
+                "ONT_EMPTY,${tmpDir}/empty.fastq.gz,,nanopore,forward,,",
+                "SE_UNMAPPED,${tmpDir}/unmapped.fastq.gz,,single,forward,,"
             ].join("\n") + "\n"
         }
 
@@ -840,7 +876,7 @@ nextflow_pipeline {
                 fasta         = "${projectDir}/tests/testdata/genome/genome.fa"
                 gtf           = "${projectDir}/tests/testdata/genome/annotation.gtf"
                 gff           = null
-                skip_coverage = true
+                skip_coverage = false
             }
         }
 
@@ -848,15 +884,78 @@ nextflow_pipeline {
             assert workflow.success
             def allC  = parseMatrix(file("$outputDir/counts/all_counts_matrix.tsv"))
             def allQc = parseQcStatus(file("$outputDir/counts/all_assignment_qc_mqc.tsv"))
+            def mqcHtml = file("$outputDir/multiqc/multiqc_report.html").text
+            def goodBw  = readBigWigSummary(file("$outputDir/coverage/all/ONT_GOOD_all.bigWig"))
+            def empAll  = readBigWigSummary(file("$outputDir/coverage/all/ONT_EMPTY_all.bigWig"))
+            def empUniq = readBigWigSummary(file("$outputDir/coverage/unique/ONT_EMPTY_unique.bigWig"))
+            def unmAll  = readBigWigSummary(file("$outputDir/coverage/all/SE_UNMAPPED_all.bigWig"))
+            def unmUniq = readBigWigSummary(file("$outputDir/coverage/unique/SE_UNMAPPED_unique.bigWig"))
+
             assertAll(
-                { assert parseMatrixHeaderSamples(file("$outputDir/counts/all_counts_matrix.tsv")) == ['ONT_EMPTY', 'ONT_GOOD'] },
+                { assert parseMatrixHeaderSamples(file("$outputDir/counts/all_counts_matrix.tsv")) == ['ONT_EMPTY', 'ONT_GOOD', 'SE_UNMAPPED'] },
                 { assert allC['ONT_GOOD']['gene1'] == 10 },
                 { assert allC['ONT_EMPTY']['gene1'] == 0 },
+                { assert allC['SE_UNMAPPED']['gene1'] == 0 },
                 { assert allQc['ONT_GOOD'].status == 'PASS' },
                 { assert allQc['ONT_EMPTY'].status == 'ZERO_COUNTS' },
+                { assert allQc['SE_UNMAPPED'].status == 'ZERO_COUNTS' },
+                { assert goodBw.basesCovered == 13500 && goodBw.sumData > 0.0 },
+                { assert empAll.basesCovered == 13500 && empAll.sumData == 0.0 },
+                { assert empUniq.basesCovered == 13500 && empUniq.sumData == 0.0 },
+                { assert unmAll.basesCovered == 13500 && unmAll.sumData == 0.0 },
+                { assert unmUniq.basesCovered == 13500 && unmUniq.sumData == 0.0 },
                 { assert file("$outputDir/qc/nanoplot/ONT_GOOD_NanoStats.txt").size() > 0 },
                 { assert !file("$outputDir/qc/nanoplot/ONT_EMPTY_NanoStats.txt").exists() },
-                { assert file("$outputDir/multiqc/multiqc_report.html").exists() }
+                { assert mqcHtml.contains('NanoPlot (De Coster') },
+                { assert mqcHtml.contains('omitted for lane(s): ONT_EMPTY') },
+                {
+                    def proc = [
+                        'python3', "${projectDir}/bin/verify_run_completeness.py",
+                        '--verify-outdir', "$outputDir",
+                        '--expected-samples', 'ONT_EMPTY,ONT_GOOD,SE_UNMAPPED',
+                        '--expect-bam', '--expect-coverage',
+                        '--require-file', 'multiqc/multiqc_report.html'
+                    ].execute()
+                    assert proc.waitFor() == 0 : proc.err.text
+                }
+            )
+        }
+    }
+
+    test("When every NANOPLOT task fails and is ignored, MultiQC omits NanoPlot citation and notes missing lane") {
+
+        setup {
+            def tmpDir = file("$outputDir/ont_np_fail")
+            tmpDir.mkdirs()
+            def csv = file("$tmpDir/ont_only.csv")
+            csv.text = [
+                "sample,fastq_1,fastq_2,read_type,strandedness,md5_1,md5_2",
+                "ONT_LONG,${projectDir}/tests/testdata/reads/ont_long.fastq.gz,,nanopore,forward,,"
+            ].join("\n") + "\n"
+            file("$tmpDir/fail_np.config").text = "process { withName: 'NANOPLOT' { beforeScript = 'exit 42' } }\n"
+        }
+
+        options "-c $outputDir/ont_np_fail/fail_np.config"
+
+        when {
+            params {
+                outdir        = "$outputDir"
+                input         = "$outputDir/ont_np_fail/ont_only.csv"
+                fasta         = "${projectDir}/tests/testdata/genome/genome.fa"
+                gtf           = "${projectDir}/tests/testdata/genome/annotation.gtf"
+                gff           = null
+                skip_coverage = true
+            }
+        }
+
+        then {
+            assert workflow.success
+            def mqcHtml = file("$outputDir/multiqc/multiqc_report.html").text
+            assertAll(
+                { assert !mqcHtml.contains('NanoPlot (De Coster') },
+                { assert !mqcHtml.contains('NanoPack2') },
+                { assert mqcHtml.contains('omitted for lane(s): ONT_LONG') },
+                { assert parseMatrix(file("$outputDir/counts/all_counts_matrix.tsv"))['ONT_LONG']['gene1'] == 10 }
             )
         }
     }
