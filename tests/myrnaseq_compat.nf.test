@@ -130,10 +130,12 @@ nextflow_pipeline {
                     assert path(peAllBw.toString()).md5 != path(peUniqBw.toString()).md5
                 },
 
-                // 5) Verified 6-check CRAM + run_inventory.tsv enabled by default in myrnaseq_compat
+                // 5) Verified 6-check CRAM + NanoPlot + samtools idxstats + run_inventory.tsv
                 { assert file("$outputDir/pipeline_info/run_inventory.tsv").size() > 0 },
+                { assert file("$outputDir/qc/nanoplot/ONT_LONG_NanoStats.txt").size() > 0 },
                 {
                     ['PE_REV', 'PE_MERGED', 'SE_FWD', 'ONT_LONG'].each { s ->
+                        assert file("$outputDir/qc/samtools/idxstats/${s}.idxstats").size() > 0
                         def chk = file("$outputDir/cram/${s}.cram_check.tsv").text
                         ['file_end', 'index', 'read_count', 'read_content', 'reference', 'alignments'].each { c ->
                             assert chk.contains("${c}\tpass\t")

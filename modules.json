@@ -61,6 +61,13 @@
                             "modules"
                         ]
                     },
+                    "nanoplot": {
+                        "branch": "master",
+                        "git_sha": "e9d938d57e8cdc95cbbe66234f91a2353312427f",
+                        "installed_by": [
+                            "modules"
+                        ]
+                    },
                     "picard/markduplicates": {
                         "branch": "master",
                         "git_sha": "7b3452a23773f687ededb4befd037920e5a51341",
@@ -76,6 +83,13 @@
                         ]
                     },
                     "samtools/flagstat": {
+                        "branch": "master",
+                        "git_sha": "9804fc814f848fd7100b2203e35ff6d5321d031f",
+                        "installed_by": [
+                            "modules"
+                        ]
+                    },
+                    "samtools/idxstats": {
                         "branch": "master",
                         "git_sha": "9804fc814f848fd7100b2203e35ff6d5321d031f",
                         "installed_by": [

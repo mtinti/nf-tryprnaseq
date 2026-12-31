@@ -97,9 +97,14 @@ def build_svg(theme_name: str) -> str:
         "M 438 330 V 166 Q 438 154 452 154 H 1210 Q 1220 154 1220 166 "
         "V 782 Q 1220 794 1228 794 H 1236"
     )
+    p_mqc_nanoplot = "M 438 588 V 330"
     p_mqc_bt2 = "M 560 330 V 154"
     p_mqc_picard = "M 818 376 V 154"
     p_mqc_fc = "M 1084 240 V 154"
+    p_mqc_nanoplot_full = (
+        "M 438 588 V 166 Q 438 154 452 154 H 1210 Q 1220 154 1220 166 "
+        "V 782 Q 1220 794 1228 794 H 1236"
+    )
     p_mqc_bt2_full = (
         "M 560 330 V 166 Q 560 154 572 154 H 1210 Q 1220 154 1220 166 "
         "V 782 Q 1220 794 1228 794 H 1236"
@@ -272,6 +277,7 @@ def build_svg(theme_name: str) -> str:
             packet(p_qc_full, c["qc"], dur=5.0, begin=-3.2),
             # MultiQC overhead metrics collector (Cyan)
             packet(p_mqc_rail, c["qc"], dur=8.8, begin=-0.9, radius=4.4),
+            packet(p_mqc_nanoplot_full, c["qc"], dur=9.8, begin=-2.2, radius=4.4),
             packet(p_mqc_bt2_full, c["qc"], dur=7.8, begin=-3.7, radius=4.4),
             packet(p_mqc_picard_full, c["qc"], dur=6.6, begin=-5.2, radius=4.4),
         ]
@@ -342,6 +348,7 @@ def build_svg(theme_name: str) -> str:
 
   <!-- MULTIQC METRICS COLLECTOR (Cyan dashed overhead rail y=154 -> right gutter x=1220) -->
   <path class="line-dash" stroke="{c["qc"]}" d="{p_mqc_rail}"/>
+  <path class="line-dash" stroke="{c["qc"]}" d="{p_mqc_nanoplot}"/>
   <path class="line-dash" stroke="{c["qc"]}" d="{p_mqc_bt2}"/>
   <path class="line-dash" stroke="{c["qc"]}" d="{p_mqc_picard}"/>
   <path class="line-dash" stroke="{c["qc"]}" d="{p_mqc_fc}"/>
@@ -398,6 +405,7 @@ def build_svg(theme_name: str) -> str:
     <!-- Stage 2: Trimming, Alignment & Merge -->
     {station(438, 330, c["illumina"],  "fastp",           "QC & trimming",        "below")}
     {station(560, 330, c["illumina"],  "Bowtie2",         "align + @RG",          "below")}
+    {station(438, 588, c["nanopore"],  "NanoPlot",        "ONT read QC",          "below")}
     {station(570, 588, c["nanopore"],  "minimap2",        "-x map-ont + @RG",     "below", dx=8)}
     {interchange(656, 456, 488,        "samtools merge",  "multi-lane",           "above", dx=12)}
 
@@ -416,7 +424,7 @@ def build_svg(theme_name: str) -> str:
     {station(992,  684, c["qc"],       "PUBLISH_BAM",            "opt. --save_bam",      "below", dx=6)}
     {station(1142, 684, c["qc"],       "CRAM_ARCHIVE",           "6-check CRAM",         "below")}
 
-    {station(992,  794, c["qc"],       "samtools flagstat",      "alignment QC",         "below", dx=6)}
+    {station(992,  794, c["qc"],       "flagstat + idxstats",    "BAM & contig QC",      "below", dx=6)}
     {station(1142, 794, c["qc"],       "samtools stats",         "insert & error",       "below", dx=4)}
 
     <!-- Stage 5: Final Outputs -->

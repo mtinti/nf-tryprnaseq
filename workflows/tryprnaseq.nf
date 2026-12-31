@@ -17,6 +17,7 @@ include { BOWTIE2_BUILD                                    } from '../modules/nf
 include { FASTP                                            } from '../modules/nf-core/fastp/main'
 include { FASTP_COMPAT                                     } from '../modules/local/fastp_compat/main'
 include { BOWTIE2_ALIGN                                    } from '../modules/nf-core/bowtie2/align/main'
+include { NANOPLOT                                         } from '../modules/nf-core/nanoplot/main'
 include { MINIMAP2_ALIGN                                   } from '../modules/nf-core/minimap2/align/main'
 include { SAMTOOLS_MERGE                                   } from '../modules/nf-core/samtools/merge/main'
 include { PICARD_MARKDUPLICATES                            } from '../modules/nf-core/picard/markduplicates/main'
@@ -24,6 +25,7 @@ include { SAMTOOLS_INDEX                                   } from '../modules/nf
 include { PUBLISH_FINAL_BAM                                } from '../modules/local/publish_final_bam/main'
 include { CRAM_ARCHIVE                                     } from '../modules/local/cram_archive/main'
 include { SAMTOOLS_FLAGSTAT                                } from '../modules/nf-core/samtools/flagstat/main'
+include { SAMTOOLS_IDXSTATS                                } from '../modules/nf-core/samtools/idxstats/main'
 include { SAMTOOLS_STATS                                   } from '../modules/nf-core/samtools/stats/main'
 include { SUBREAD_FEATURECOUNTS as FEATURECOUNTS_ALL       } from '../modules/nf-core/subread/featurecounts/main'
 include { SUBREAD_FEATURECOUNTS as FEATURECOUNTS_UNIQUE    } from '../modules/nf-core/subread/featurecounts/main'
@@ -243,8 +245,18 @@ workflow TRYPRNASEQ {
     )
     ch_multiqc_files = ch_multiqc_files.mix(BOWTIE2_ALIGN.out.log.map { it[1] })
 
+    ch_nanopore_reads = ch_reads_by_tech.nanopore
+        .map { meta, reads -> [ meta, reads instanceof List ? reads[0] : reads ] }
+
+    if (!params.skip_nanoplot) {
+        NANOPLOT ( ch_nanopore_reads )
+        ch_multiqc_files = ch_multiqc_files.mix(
+            NANOPLOT.out.txt.flatMap { _meta, files -> files instanceof List ? files : [ files ] }
+        )
+    }
+
     MINIMAP2_ALIGN (
-        ch_reads_by_tech.nanopore.map { meta, reads -> [ meta, reads instanceof List ? reads[0] : reads ] },
+        ch_nanopore_reads,
         ch_fasta,
         true,
         'bai',
@@ -374,6 +386,9 @@ workflow TRYPRNASEQ {
     //
     SAMTOOLS_FLAGSTAT ( ch_bam_bai )
     ch_multiqc_files = ch_multiqc_files.mix(SAMTOOLS_FLAGSTAT.out.flagstat.map { it[1] })
+
+    SAMTOOLS_IDXSTATS ( ch_bam_bai )
+    ch_multiqc_files = ch_multiqc_files.mix(SAMTOOLS_IDXSTATS.out.idxstats.map { it[1] })
 
     SAMTOOLS_STATS ( ch_bam_bai, ch_fasta_fai )
     ch_multiqc_files = ch_multiqc_files.mix(SAMTOOLS_STATS.out.stats.map { it[1] })

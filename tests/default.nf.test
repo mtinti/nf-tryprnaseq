@@ -204,6 +204,19 @@ nextflow_pipeline {
                 { assert file("$outputDir/qc/samtools/flagstat/PE_REV.flagstat").exists() },
                 { assert file("$outputDir/qc/samtools/flagstat/ONT_LONG.flagstat").exists() },
                 { assert file("$outputDir/qc/samtools/stats/PE_REV.stats").exists() },
+                {
+                    expectedSamples.each { s ->
+                        def idx = file("$outputDir/qc/samtools/idxstats/${s}.idxstats")
+                        assert idx.size() > 0 && idx.text.contains('test_genome\t5000\t') && idx.text.contains('test_chr2\t8500\t')
+                    }
+                },
+                {
+                    def npDir = file("$outputDir/qc/nanoplot")
+                    assert file("$npDir/ONT_LONG_NanoStats.txt").size() > 0
+                    assert file("$npDir/ONT_LONG_NanoPlot-report.html").size() > 0
+                    def npNames = npDir.listFiles().collect { it.name }
+                    assert npNames.every { it.startsWith('ONT_LONG_') }
+                },
                 { assert file("$outputDir/qc/md5/PE_REV.md5.verified").exists() },
                 {
                     def peAllBw   = file("$outputDir/coverage/all/PE_REV_all.bigWig")
@@ -223,6 +236,18 @@ nextflow_pipeline {
                 },
                 { assert file("$outputDir/multiqc/multiqc_report.html").exists() },
                 {
+                    def mqcNano = file("$outputDir/multiqc/multiqc_data/multiqc_nanostat.txt")
+                    assert mqcNano.exists()
+                    def nanoSamples = mqcNano.readLines().drop(1).collect { it.split('\t')[0] }
+                    assert nanoSamples == ['ONT_LONG']
+                },
+                {
+                    def mqcIdx = file("$outputDir/multiqc/multiqc_data/multiqc_samtools_idxstats.txt")
+                    assert mqcIdx.exists()
+                    def idxSamples = mqcIdx.readLines().drop(1).collect { it.split('\t')[0] }.sort()
+                    assert idxSamples == expectedSamples
+                },
+                {
                     def inv = file("$outputDir/pipeline_info/run_inventory.tsv")
                     def invLines = inv.readLines().findAll { it.trim() }
                     assert invLines[0] == 'category\tsample\trelpath\tbytes'
@@ -236,7 +261,11 @@ nextflow_pipeline {
                     ].execute()
                     assert proc.waitFor() == 0 : proc.err.text
                 },
-                { assert file("$outputDir/pipeline_info/tryprnaseq_software_mqc_versions.yml").exists() }
+                {
+                    def verTxt = file("$outputDir/pipeline_info/tryprnaseq_software_mqc_versions.yml").text
+                    assert verTxt.contains('NanoPlot:')
+                    assert verTxt.contains('SAMTOOLS_IDXSTATS:')
+                }
             )
         }
     }
@@ -701,6 +730,105 @@ nextflow_pipeline {
             assert workflow.failed
             assert workflow.stdout.join("\n").contains("incomplete or empty")
             assert workflow.trace.tasks().isEmpty()
+        }
+    }
+
+    test("Multi-lane Nanopore produces distinct NanoPlot reports, merged idxstats, and clean MultiQC parsing") {
+
+        setup {
+            def tmpDir = file("$outputDir/ont_multilane")
+            tmpDir.mkdirs()
+            def splitCmd = [
+                "python3", "-c",
+                "import gzip; " +
+                "lines = gzip.open('${projectDir}/tests/testdata/reads/ont_long.fastq.gz', 'rt').readlines(); " +
+                "mid = (len(lines) // 8) * 4; " +
+                "gzip.open('${tmpDir}/ont_l1.fastq.gz', 'wt').writelines(lines[:mid]); " +
+                "gzip.open('${tmpDir}/ont_l2.fastq.gz', 'wt').writelines(lines[mid:])"
+            ]
+            def proc = splitCmd.execute()
+            assert proc.waitFor() == 0
+            def csv = file("$tmpDir/ont_multilane.csv")
+            csv.text = [
+                "sample,fastq_1,fastq_2,read_type,strandedness,md5_1,md5_2",
+                "ONT_MERGED,${tmpDir}/ont_l1.fastq.gz,,nanopore,forward,,",
+                "ONT_MERGED,${tmpDir}/ont_l2.fastq.gz,,nanopore,forward,,"
+            ].join("\n") + "\n"
+        }
+
+        when {
+            params {
+                outdir        = "$outputDir"
+                input         = "$outputDir/ont_multilane/ont_multilane.csv"
+                fasta         = "${projectDir}/tests/testdata/genome/genome.fa"
+                gtf           = "${projectDir}/tests/testdata/genome/annotation.gtf"
+                gff           = null
+                skip_coverage = true
+            }
+        }
+
+        then {
+            assert workflow.success
+            def allC = parseMatrix(file("$outputDir/counts/all_counts_matrix.tsv"))
+            def uniC = parseMatrix(file("$outputDir/counts/unique_counts_matrix.tsv"))
+            def mqcNano = file("$outputDir/multiqc/multiqc_data/multiqc_nanostat.txt")
+            def mqcIdx  = file("$outputDir/multiqc/multiqc_data/multiqc_samtools_idxstats.txt")
+
+            assertAll(
+                { assert allC['ONT_MERGED']['gene1'] == 10 },
+                { assert allC['ONT_MERGED']['gene4_rev'] == 12 },
+                { assert uniC['ONT_MERGED']['ontMidA'] == 0 },
+                { assert file("$outputDir/qc/nanoplot/ONT_MERGED_T1_NanoStats.txt").size() > 0 },
+                { assert file("$outputDir/qc/nanoplot/ONT_MERGED_T2_NanoStats.txt").size() > 0 },
+                { assert file("$outputDir/qc/nanoplot/ONT_MERGED_T1_NanoPlot-report.html").size() > 0 },
+                { assert file("$outputDir/qc/nanoplot/ONT_MERGED_T2_NanoPlot-report.html").size() > 0 },
+                { assert file("$outputDir/qc/samtools/idxstats/ONT_MERGED.idxstats").size() > 0 },
+                {
+                    def nanoSamples = mqcNano.readLines().drop(1).collect { it.split('\t')[0] }.sort()
+                    assert nanoSamples == ['ONT_MERGED_T1', 'ONT_MERGED_T2']
+                },
+                {
+                    def idxSamples = mqcIdx.readLines().drop(1).collect { it.split('\t')[0] }.sort()
+                    assert idxSamples == ['ONT_MERGED']
+                }
+            )
+        }
+    }
+
+    test("Skipping NanoPlot (--skip_nanoplot true) bypasses NANOPLOT while preserving idxstats and counts") {
+
+        setup {
+            def tmpDir = file("$outputDir/ont_skip_np")
+            tmpDir.mkdirs()
+            def csv = file("$tmpDir/ont_only.csv")
+            csv.text = [
+                "sample,fastq_1,fastq_2,read_type,strandedness,md5_1,md5_2",
+                "ONT_LONG,${projectDir}/tests/testdata/reads/ont_long.fastq.gz,,nanopore,forward,,"
+            ].join("\n") + "\n"
+        }
+
+        when {
+            params {
+                outdir        = "$outputDir"
+                input         = "$outputDir/ont_skip_np/ont_only.csv"
+                fasta         = "${projectDir}/tests/testdata/genome/genome.fa"
+                gtf           = "${projectDir}/tests/testdata/genome/annotation.gtf"
+                gff           = null
+                skip_nanoplot = true
+                skip_coverage = true
+                skip_multiqc  = true
+            }
+        }
+
+        then {
+            assert workflow.success
+            def allC = parseMatrix(file("$outputDir/counts/all_counts_matrix.tsv"))
+            assertAll(
+                { assert !workflow.trace.tasks().any { it.name.contains('NANOPLOT') } },
+                { assert !file("$outputDir/qc/nanoplot").exists() },
+                { assert file("$outputDir/qc/samtools/idxstats/ONT_LONG.idxstats").size() > 0 },
+                { assert allC['ONT_LONG']['gene1'] == 10 }
+            )
         }
     }
 

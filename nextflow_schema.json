@@ -192,6 +192,11 @@
                     "default": false,
                     "description": "Skip Picard MarkDuplicates for Illumina samples."
                 },
+                "skip_nanoplot": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "Skip NanoPlot pre-alignment read QC for Nanopore samples."
+                },
                 "skip_coverage": {
                     "type": "boolean",
                     "default": false,

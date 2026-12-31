@@ -335,6 +335,7 @@ def toolCitationText() {
     def citation_text = [
         "Tools used in the workflow included:",
         "fastp (Chen et al. 2018),",
+        "NanoPlot (De Coster & Rademakers 2023),",
         "Bowtie2 (Langmead & Salzberg 2012),",
         "minimap2 (Li 2018),",
         "SAMtools (Danecek et al. 2021),",
@@ -349,6 +350,7 @@ def toolCitationText() {
 
 def toolBibliographyText() {
     def reference_text = [
+        "<li>De Coster, W., & Rademakers, R. (2023). NanoPack2: population-scale evaluation of long-read sequencing data. Bioinformatics, 39(5), btad311.</li>",
         "<li>Ewels, P., Magnusson, M., Lundin, S., & Käller, M. (2016). MultiQC: summarize analysis results for multiple tools and samples in a single report. Bioinformatics, 32(19), 3047–3048.</li>"
     ].join(' ').trim()
 
