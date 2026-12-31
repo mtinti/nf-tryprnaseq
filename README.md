@@ -53,7 +53,9 @@ SAMPLE_SRA,SRR35542580,,paired,unstranded,,,
 
 Multiple rows sharing the same `sample` ID are aligned independently (preserving per-lane QC in MultiQC) and merged via `samtools merge` prior to duplicate marking and quantification.
 
-> **Output directory hygiene**: Give each distinct run or Slurm array task its own fresh `--outdir` (while retaining `-work-dir` for `-resume`). The published `counts/*_matrix.tsv` header is the authoritative sample list for that run.
+> **Nextflow version**: CI tests and validates **Nextflow `25.04.7`** for all command-line parameters (`--write_cram`, `--min_mapping_quality 10`, etc.). On **Nextflow `26.04+`**, supply typed boolean/numeric options via `-params-file params.json` (or run with `NXF_SYNTAX_PARSER=v1`) so `nf-schema` receives typed values rather than raw strings.
+>
+> **Output directory hygiene & launcher handoff**: Give each distinct run or Slurm array task its own fresh `--outdir` (while retaining `-work-dir` for `-resume`). Only accept outputs after Nextflow exits `0`, then verify published paths and byte sizes against `pipeline_info/run_inventory.tsv` with `bin/verify_run_completeness.py --verify-outdir <OUTDIR>` (plus `--require-file multiqc/multiqc_report.html` when MultiQC is enabled).
 
 ## Credits & Citations
 

@@ -129,4 +129,43 @@ nextflow_pipeline {
             assert workflow.trace.failed().any { it.name.contains('VERIFY_RUN_COMPLETENESS') }
         }
     }
+
+    test("Global process.errorStrategy = 'ignore' with failing CRAM_ARCHIVE still fails in VERIFY_RUN_COMPLETENESS") {
+
+        setup {
+            def csv = file("$outputDir/se.csv")
+            csv.text = [
+                "sample,fastq_1,fastq_2,read_type,strandedness,md5_1,md5_2",
+                "SE_FWD,${projectDir}/tests/testdata/reads/se_fwd.fastq.gz,,single,forward,,"
+            ].join("\n") + "\n"
+            file("$outputDir/ignore_all.config").text = [
+                "process {",
+                "    errorStrategy = 'ignore'",
+                "    withName: 'CRAM_ARCHIVE' {",
+                "        beforeScript = 'exit 42'",
+                "    }",
+                "}"
+            ].join("\n") + "\n"
+        }
+
+        options "-c $outputDir/ignore_all.config"
+
+        when {
+            params {
+                outdir        = "$outputDir"
+                input         = "$outputDir/se.csv"
+                fasta         = "${projectDir}/tests/testdata/genome/genome.fa"
+                gtf           = "${projectDir}/tests/testdata/genome/annotation.gtf"
+                gff           = null
+                write_cram    = true
+                skip_coverage = true
+                skip_multiqc  = true
+            }
+        }
+
+        then {
+            assert workflow.failed
+            assert workflow.trace.failed().any { it.name.contains('VERIFY_RUN_COMPLETENESS') }
+        }
+    }
 }

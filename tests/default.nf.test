@@ -222,7 +222,20 @@ nextflow_pipeline {
                     assert path(ontAllBw.toString()).md5 != path(ontUniqBw.toString()).md5
                 },
                 { assert file("$outputDir/multiqc/multiqc_report.html").exists() },
-                { assert file("$outputDir/pipeline_info/run_inventory.tsv").size() > 0 },
+                {
+                    def inv = file("$outputDir/pipeline_info/run_inventory.tsv")
+                    def invLines = inv.readLines().findAll { it.trim() }
+                    assert invLines[0] == 'category\tsample\trelpath\tbytes'
+                    // 8 cohort matrices/QC + 8 BAM/BAI + 20 CRAM (5 files x 4 samples) + 8 BigWigs = 44 rows
+                    assert invLines.size() == 45
+                    assert inv.text.contains('cram/PE_REV.cram_reference.tsv')
+                    def proc = [
+                        'python3', "${projectDir}/bin/verify_run_completeness.py",
+                        '--verify-outdir', "$outputDir",
+                        '--require-file', 'multiqc/multiqc_report.html'
+                    ].execute()
+                    assert proc.waitFor() == 0 : proc.err.text
+                },
                 { assert file("$outputDir/pipeline_info/tryprnaseq_software_mqc_versions.yml").exists() }
             )
         }

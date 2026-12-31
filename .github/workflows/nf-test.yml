@@ -40,13 +40,13 @@ env:
 
 jobs:
   nf-test-synthetic:
-    name: "Synthetic shard ${{ matrix.shard }}/4 (docker)"
+    name: "Synthetic shard ${{ matrix.shard }}/8 (docker)"
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4
 
@@ -65,14 +65,14 @@ jobs:
         with:
           version: "${{ env.NFT_VER }}"
 
-      - name: Run synthetic pipeline nf-test shard ${{ matrix.shard }}/4
+      - name: Run synthetic pipeline nf-test shard ${{ matrix.shard }}/8
         run: |
           nf-test test \
             --tag ci \
             --profile +docker \
             --ci \
             --verbose \
-            --shard ${{ matrix.shard }}/4 \
+            --shard ${{ matrix.shard }}/8 \
             --tap=synthetic_shard_${{ matrix.shard }}.tap
 
       - name: Publish TAP summary
@@ -80,7 +80,7 @@ jobs:
         run: |
           TAP="synthetic_shard_${{ matrix.shard }}.tap"
           {
-            echo "## nf-test synthetic shard ${{ matrix.shard }}/4 (docker | Nextflow ${{ env.NXF_VER }})"
+            echo "## nf-test synthetic shard ${{ matrix.shard }}/8 (docker | Nextflow ${{ env.NXF_VER }})"
             echo ""
             echo "| Status | Test |"
             echo "|:------:|------|"
@@ -123,15 +123,106 @@ jobs:
             --verbose \
             --tap=sra.tap
 
+  cli-smoke:
+    name: "CLI & resume smoke (Nextflow ${{ matrix.nxf_ver }})"
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - nxf_ver: "25.04.7"
+            mode: "cli"
+          - nxf_ver: "26.04.0"
+            mode: "params_file"
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4
+
+      - name: Setup Nextflow ${{ matrix.nxf_ver }}
+        uses: nf-core/setup-nextflow@v2
+        with:
+          version: "${{ matrix.nxf_ver }}"
+
+      - name: Setup Python
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.12"
+
+      - name: Run 1-sample CLI / params-file smoke + resume & inventory verification
+        run: |
+          set -euo pipefail
+          mkdir -p smoke_tmp
+          cat > smoke_tmp/se.csv <<EOF
+          sample,fastq_1,fastq_2,read_type,strandedness,md5_1,md5_2
+          SE_FWD,$PWD/tests/testdata/reads/se_fwd.fastq.gz,,single,forward,,
+          EOF
+
+          if [[ "${{ matrix.mode }}" == "cli" ]]; then
+            nextflow run . -profile test,docker \
+              -work-dir smoke_tmp/work \
+              --input smoke_tmp/se.csv \
+              --fasta tests/testdata/genome/genome.fa \
+              --gtf tests/testdata/genome/annotation.gtf \
+              --outdir smoke_tmp/out \
+              --min_mapping_quality 10 \
+              --write_cram \
+              --skip_coverage \
+              --skip_multiqc
+
+            python3 bin/verify_run_completeness.py --verify-outdir smoke_tmp/out
+
+            # Verify unchanged -resume executes 0 new tasks (deterministic VERIFY_RUN_COMPLETENESS cache)
+            nextflow run . -profile test,docker -resume \
+              -work-dir smoke_tmp/work \
+              -with-trace smoke_tmp/resume_trace.tsv \
+              --input smoke_tmp/se.csv \
+              --fasta tests/testdata/genome/genome.fa \
+              --gtf tests/testdata/genome/annotation.gtf \
+              --outdir smoke_tmp/out_resume \
+              --min_mapping_quality 10 \
+              --write_cram \
+              --skip_coverage \
+              --skip_multiqc
+
+            python3 - <<'PY'
+          import csv, sys
+          with open("smoke_tmp/resume_trace.tsv", encoding="utf-8") as fh:
+              rows = list(csv.DictReader(fh, delimiter="\t"))
+          assert rows, "Empty resume trace"
+          uncached = [r["name"] for r in rows if r["status"] != "CACHED"]
+          if uncached:
+              sys.exit(f"Expected 0 uncached tasks on unchanged -resume, got: {uncached}")
+          print(f"OK: {len(rows)}/{len(rows)} tasks CACHED on unchanged -resume")
+          PY
+          else
+            cat > smoke_tmp/params.json <<EOF
+          {
+            "input": "$PWD/smoke_tmp/se.csv",
+            "fasta": "$PWD/tests/testdata/genome/genome.fa",
+            "gtf": "$PWD/tests/testdata/genome/annotation.gtf",
+            "outdir": "$PWD/smoke_tmp/out",
+            "min_mapping_quality": 10,
+            "write_cram": true,
+            "skip_coverage": true,
+            "skip_multiqc": true
+          }
+          EOF
+            nextflow run . -profile test,docker \
+              -work-dir smoke_tmp/work \
+              -params-file smoke_tmp/params.json
+
+            python3 bin/verify_run_completeness.py --verify-outdir smoke_tmp/out
+          fi
+
   all-tests-passed:
     name: "All synthetic shards passed"
-    needs: [nf-test-synthetic]
+    needs: [nf-test-synthetic, cli-smoke]
     if: always()
     runs-on: ubuntu-latest
     steps:
       - name: Check shard outcomes
         run: |
-          if [[ "${{ needs.nf-test-synthetic.result }}" != "success" ]]; then
-            echo "One or more synthetic test shards failed (${{ needs.nf-test-synthetic.result }})."
+          if [[ "${{ needs.nf-test-synthetic.result }}" != "success" || "${{ needs.cli-smoke.result }}" != "success" ]]; then
+            echo "CI failed: nf-test-synthetic=${{ needs.nf-test-synthetic.result }}, cli-smoke=${{ needs.cli-smoke.result }}."
             exit 1
           fi

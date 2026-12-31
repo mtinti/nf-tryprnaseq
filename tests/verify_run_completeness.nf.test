@@ -1,0 +1,155 @@
+nextflow_process {
+
+    name "Test VERIFY_RUN_COMPLETENESS process and verify_run_completeness.py edge cases"
+    script "../modules/local/verify_run_completeness/main.nf"
+    process "VERIFY_RUN_COMPLETENESS"
+    tag "module"
+    tag "ci"
+
+    test("Valid complete deliverable set writes sorted relative-path inventory and passes --verify-outdir") {
+
+        when {
+            process {
+                """
+                def d = file("${outputDir}/valid_in")
+                d.mkdirs()
+                def makeDir = { name, files ->
+                    def sub = new File(d.toString(), name)
+                    sub.mkdirs()
+                    files.collect { fn ->
+                        def f = new File(sub, fn)
+                        f.text = "data_\${fn}\\n"
+                        file(f.toString())
+                    }
+                }
+                input[0] = 'S1,S2'
+                input[1] = true
+                input[2] = true
+                input[3] = true
+                input[4] = makeDir('all_mat', ['all_counts_matrix.tsv', 'all_tpm_matrix.tsv', 'all_rpkm_matrix.tsv', 'all_assignment_qc_mqc.tsv'])
+                input[5] = makeDir('uniq_mat', ['unique_counts_matrix.tsv', 'unique_tpm_matrix.tsv', 'unique_rpkm_matrix.tsv', 'unique_assignment_qc_mqc.tsv'])
+                input[6] = makeDir('bam', ['S1.bam', 'S1.bam.bai', 'S2.bam', 'S2.bam.bai'])
+                input[7] = makeDir('cram', [
+                    'S1.cram', 'S1.cram.crai', 'S1.cram.md5', 'S1.cram_check.tsv', 'S1.cram_reference.tsv',
+                    'S2.cram', 'S2.cram.crai', 'S2.cram.md5', 'S2.cram_check.tsv', 'S2.cram_reference.tsv'
+                ])
+                input[8] = makeDir('bw_all', ['S1_all.bigWig', 'S2_all.bigWig'])
+                input[9] = makeDir('bw_uniq', ['S1_unique.bigWig', 'S2_unique.bigWig'])
+                """
+            }
+        }
+
+        then {
+            assert process.success
+            def invFile = file(process.out.inventory.get(0))
+            def lines = invFile.readLines()
+            assert lines[0] == 'category\tsample\trelpath\tbytes'
+            // 8 cohort + 4 bam + 10 cram + 4 coverage = 26 entries
+            assert lines.size() == 27
+            assert invFile.text.contains('cram\tS1\tcram/S1.cram_reference.tsv\t')
+
+            // Exercise --verify-outdir mode: passes when published, fails when any file or extra required file is missing
+            def pubRoot = new File("${outputDir}/pub_check")
+            lines.drop(1).each { row ->
+                def cols = row.split('\t')
+                def dst = new File(pubRoot, cols[2])
+                dst.parentFile.mkdirs()
+                dst.bytes = new byte[cols[3].toInteger()]
+            }
+            def mqc = new File(pubRoot, 'multiqc/multiqc_report.html')
+            mqc.parentFile.mkdirs()
+            mqc.text = "<html>ok</html>\n"
+
+            def okProc = [
+                'python3', "${projectDir}/bin/verify_run_completeness.py",
+                '--verify-outdir', pubRoot.toString(),
+                '--inventory', invFile.toString(),
+                '--require-file', 'multiqc/multiqc_report.html'
+            ].execute()
+            assert okProc.waitFor() == 0 : okProc.err.text
+
+            // Delete one published bigWig (simulating disabled publishDir) -> must fail
+            assert new File(pubRoot, 'coverage/unique/S1_unique.bigWig').delete()
+            def missProc = [
+                'python3', "${projectDir}/bin/verify_run_completeness.py",
+                '--verify-outdir', pubRoot.toString(),
+                '--inventory', invFile.toString(),
+                '--require-file', 'multiqc/multiqc_report.html'
+            ].execute()
+            assert missProc.waitFor() != 0
+            assert missProc.err.text.contains('coverage/unique/S1_unique.bigWig')
+        }
+    }
+
+    test("Missing cram_reference.tsv is rejected") {
+
+        when {
+            process {
+                """
+                def d = file("${outputDir}/miss_ref")
+                d.mkdirs()
+                def makeDir = { name, files ->
+                    def sub = new File(d.toString(), name)
+                    sub.mkdirs()
+                    files.collect { fn ->
+                        def f = new File(sub, fn)
+                        f.text = "ok\\n"
+                        file(f.toString())
+                    }
+                }
+                input[0] = 'S1'
+                input[1] = false
+                input[2] = true
+                input[3] = false
+                input[4] = makeDir('all_mat', ['all_counts_matrix.tsv', 'all_tpm_matrix.tsv', 'all_rpkm_matrix.tsv', 'all_assignment_qc_mqc.tsv'])
+                input[5] = makeDir('uniq_mat', ['unique_counts_matrix.tsv', 'unique_tpm_matrix.tsv', 'unique_rpkm_matrix.tsv', 'unique_assignment_qc_mqc.tsv'])
+                input[6] = []
+                input[7] = makeDir('cram', ['S1.cram', 'S1.cram.crai', 'S1.cram.md5', 'S1.cram_check.tsv'])
+                input[8] = []
+                input[9] = []
+                """
+            }
+        }
+
+        then {
+            assert process.failed
+            assert process.stdout.join("\n").contains('cram/S1.cram_reference.tsv')
+        }
+    }
+
+    test("Unexpected extra or mislabelled file in staged directory is rejected") {
+
+        when {
+            process {
+                """
+                def d = file("${outputDir}/extra_file")
+                d.mkdirs()
+                def makeDir = { name, files ->
+                    def sub = new File(d.toString(), name)
+                    sub.mkdirs()
+                    files.collect { fn ->
+                        def f = new File(sub, fn)
+                        f.text = "ok\\n"
+                        file(f.toString())
+                    }
+                }
+                input[0] = 'S1'
+                input[1] = true
+                input[2] = false
+                input[3] = false
+                input[4] = makeDir('all_mat', ['all_counts_matrix.tsv', 'all_tpm_matrix.tsv', 'all_rpkm_matrix.tsv', 'all_assignment_qc_mqc.tsv'])
+                input[5] = makeDir('uniq_mat', ['unique_counts_matrix.tsv', 'unique_tpm_matrix.tsv', 'unique_rpkm_matrix.tsv', 'unique_assignment_qc_mqc.tsv'])
+                input[6] = makeDir('bam', ['S1.bam', 'S1.bam.bai', 'STRAY.bam'])
+                input[7] = []
+                input[8] = []
+                input[9] = []
+                """
+            }
+        }
+
+        then {
+            assert process.failed
+            assert process.stdout.join("\n").contains('STRAY.bam')
+        }
+    }
+}

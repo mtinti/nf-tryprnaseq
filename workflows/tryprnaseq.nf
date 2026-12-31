@@ -345,15 +345,14 @@ workflow TRYPRNASEQ {
     //
     // 5b. Unified final BAM+BAI export (--save_bam) & full 6-check CRAM archive (--write_cram)
     //
-    ch_published_bam_ids   = Channel.value([])
     ch_published_bam_files = Channel.value([])
     if (params.save_bam) {
         PUBLISH_FINAL_BAM ( ch_bam_bai )
-        ch_published_bam_ids   = PUBLISH_FINAL_BAM.out.bam_bai.map { meta, _b, _i -> meta.id }.toList()
-        ch_published_bam_files = PUBLISH_FINAL_BAM.out.bam_bai.flatMap { _meta, bam, bai -> [ bam, bai ] }.toList()
+        ch_published_bam_files = PUBLISH_FINAL_BAM.out.bam_bai
+            .flatMap { _meta, bam, bai -> [ bam, bai ] }
+            .toSortedList { a, b -> a.name <=> b.name }
     }
 
-    ch_published_cram_ids   = Channel.value([])
     ch_published_cram_files = Channel.value([])
     if (params.write_cram) {
         ch_cram_input = ch_bam_bai
@@ -362,12 +361,12 @@ workflow TRYPRNASEQ {
             .map { _sid, meta, bam, bai, fq1, fq2 -> [ meta, bam, bai, fq1, fq2 ] }
 
         CRAM_ARCHIVE ( ch_cram_input, ch_fasta_fai )
-        ch_published_cram_ids   = CRAM_ARCHIVE.out.report.map { meta, _r -> meta.id }.toList()
         ch_published_cram_files = CRAM_ARCHIVE.out.cram.map { it[1] }
             .mix(CRAM_ARCHIVE.out.crai.map { it[1] })
             .mix(CRAM_ARCHIVE.out.md5.map { it[1] })
             .mix(CRAM_ARCHIVE.out.report.map { it[1] })
-            .toList()
+            .mix(CRAM_ARCHIVE.out.sequences.map { it[1] })
+            .toSortedList { a, b -> a.name <=> b.name }
     }
 
     //
@@ -402,8 +401,8 @@ workflow TRYPRNASEQ {
     COUNTS_MERGE_TPM_ALL (
         'all',
         ch_fc_all_manifest,
-        ch_fc_all_paired.map { _meta, counts, _summary -> counts }.collect(),
-        ch_fc_all_paired.map { _meta, _counts, summary -> summary }.collect(),
+        ch_fc_all_paired.map { _meta, counts, _summary -> counts }.toSortedList { a, b -> a.name <=> b.name },
+        ch_fc_all_paired.map { _meta, _counts, summary -> summary }.toSortedList { a, b -> a.name <=> b.name },
         ch_expected_samples_csv,
         params.fail_on_zero_counts,
         params.min_assigned_fraction
@@ -420,8 +419,8 @@ workflow TRYPRNASEQ {
     COUNTS_MERGE_TPM_UNIQUE (
         'unique',
         ch_fc_uniq_manifest,
-        ch_fc_uniq_paired.map { _meta, counts, _summary -> counts }.collect(),
-        ch_fc_uniq_paired.map { _meta, _counts, summary -> summary }.collect(),
+        ch_fc_uniq_paired.map { _meta, counts, _summary -> counts }.toSortedList { a, b -> a.name <=> b.name },
+        ch_fc_uniq_paired.map { _meta, _counts, summary -> summary }.toSortedList { a, b -> a.name <=> b.name },
         ch_expected_samples_csv,
         params.fail_on_zero_counts,
         params.min_assigned_fraction
@@ -434,9 +433,7 @@ workflow TRYPRNASEQ {
     //
     // 8. Coverage tracks (consistent with duplicate policy unless --coverage_ignore_duplicates)
     //
-    ch_bw_all_ids    = Channel.value([])
     ch_bw_all_files  = Channel.value([])
-    ch_bw_uniq_ids   = Channel.value([])
     ch_bw_uniq_files = Channel.value([])
     if (!params.skip_coverage) {
         BAMCOVERAGE_ALL (
@@ -445,8 +442,9 @@ workflow TRYPRNASEQ {
             ch_fai_only,
             [ [], [] ]
         )
-        ch_bw_all_ids   = BAMCOVERAGE_ALL.out.bigwig.map { meta, _bw -> meta.id }.toList()
-        ch_bw_all_files = BAMCOVERAGE_ALL.out.bigwig.map { it[1] }.toList()
+        ch_bw_all_files = BAMCOVERAGE_ALL.out.bigwig
+            .map { it[1] }
+            .toSortedList { a, b -> a.name <=> b.name }
 
         BAMCOVERAGE_UNIQUE (
             ch_bam_bai,
@@ -454,8 +452,9 @@ workflow TRYPRNASEQ {
             ch_fai_only,
             [ [], [] ]
         )
-        ch_bw_uniq_ids   = BAMCOVERAGE_UNIQUE.out.bigwig.map { meta, _bw -> meta.id }.toList()
-        ch_bw_uniq_files = BAMCOVERAGE_UNIQUE.out.bigwig.map { it[1] }.toList()
+        ch_bw_uniq_files = BAMCOVERAGE_UNIQUE.out.bigwig
+            .map { it[1] }
+            .toSortedList { a, b -> a.name <=> b.name }
     }
 
     //
@@ -466,23 +465,19 @@ workflow TRYPRNASEQ {
         .mix(COUNTS_MERGE_TPM_ALL.out.tpm)
         .mix(COUNTS_MERGE_TPM_ALL.out.rpkm)
         .mix(COUNTS_MERGE_TPM_ALL.out.qc)
-        .toList()
+        .toSortedList { a, b -> a.name <=> b.name }
 
     ch_uniq_mat_files = COUNTS_MERGE_TPM_UNIQUE.out.counts
         .mix(COUNTS_MERGE_TPM_UNIQUE.out.tpm)
         .mix(COUNTS_MERGE_TPM_UNIQUE.out.rpkm)
         .mix(COUNTS_MERGE_TPM_UNIQUE.out.qc)
-        .toList()
+        .toSortedList { a, b -> a.name <=> b.name }
 
     VERIFY_RUN_COMPLETENESS (
         ch_expected_samples_csv,
         params.save_bam as boolean,
         params.write_cram as boolean,
         !(params.skip_coverage as boolean),
-        ch_published_bam_ids,
-        ch_published_cram_ids,
-        ch_bw_all_ids,
-        ch_bw_uniq_ids,
         ch_all_mat_files,
         ch_uniq_mat_files,
         ch_published_bam_files,
