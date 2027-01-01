@@ -28,6 +28,8 @@ fn_clean_exts:
   - type: regex
     pattern: '\.picard_md\.metrics\.txt$'
   - type: regex
+    pattern: '\.samtools_md\.json$'
+  - type: regex
     pattern: '\.flagstat$'
   - type: regex
     pattern: '\.idxstats$'
@@ -39,6 +41,8 @@ fn_clean_exts:
     pattern: '_unique\.featureCounts\.tsv\.summary$'
   - type: regex
     pattern: '\.picard_md\.bam$'
+  - type: regex
+    pattern: '\.samtools_md\.bam$'
   - type: regex
     pattern: '\.lane_merged\.bam$'
   - type: regex

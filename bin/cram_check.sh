@@ -145,11 +145,11 @@ file_md5() {
 # An md5 sum has 32 characters, and each is a digit or a letter from a to f.
 is_md5() { [[ ${#1} == 32 && "$1" != *[!0-9a-f]* ]]; }
 # md5 sum of the first nine fields of every record that samtools view prints, in file order.
-#   alignment_fields <file for the messages of samtools> <options and file for samtools view>
+#   alignment_fields <threads> <file for the messages of samtools> <options and file for samtools view>
 alignment_fields() {
-    local messages=$1
-    shift
-    samtools view -@ "$THREADS" "$@" 2> "$messages" | cut -f1-9 | if command -v md5sum > /dev/null 2>&1; then md5sum | cut -d' ' -f1; else md5 -q; fi
+    local t=$1 messages=$2
+    shift 2
+    samtools view -@ "$t" "$@" 2> "$messages" | cut -f1-9 | if command -v md5sum > /dev/null 2>&1; then md5sum | cut -d' ' -f1; else md5 -q; fi
 }
 
 # Tells whether samtools uses htslib 1.23 or later. Its CRAM reader can exchange the signs of the two template
@@ -215,12 +215,13 @@ for sample in ${SAMPLE_LINES[@]+"${SAMPLE_LINES[@]}"}; do
 done
 (( other_reads == 0 )) || exit 3
 
+AWK_BIN=$(command -v mawk 2>/dev/null || command -v awk)
 # Writes the reads of FASTQ files as unaligned SAM records, named as the aligners name them.
 #   fastq_to_sam <flag> <remove /1 and /2: yes|no> <file>...
 fastq_to_sam() {
     local flag=$1 without_mate_suffix=$2
     shift 2
-    gzip -dcf -- "$@" | awk -v flag="$flag" -v without_mate_suffix="$without_mate_suffix" '
+    gzip -dcf -- "$@" | "$AWK_BIN" -v flag="$flag" -v without_mate_suffix="$without_mate_suffix" '
         BEGIN { OFS = "\t"; bad = 0 }
         NR % 4 == 1 {
             if (substr($0, 1, 1) != "@") { bad = NR; exit }
@@ -244,14 +245,134 @@ fastq_to_sam() {
         }'
 }
 
-# The md5 sums are taken before the checks and again after them, so that they belong to the
-# bytes that the checks read. A missing index has no md5 sum.
-md5_before=$(file_md5 "$CRAM")
-index_md5_before=$(file_md5 "$CRAM.crai" 2> /dev/null)
-bam_md5_before=$(file_md5 "$BAM")
+# Computes FASTQ read checksums into $WORK/fastq.chk (using native C samtools import for
+# non-empty paired-end FASTQs, and mawk/awk fastq_to_sam for single/nanopore/empty FASTQs
+# so single-end read names ending in /1 are never misclassified as paired).
+run_fastq_checksum() {
+    local t=$1
+    if [[ "$LAYOUT" == paired ]]; then
+        local first_byte=0
+        set +o pipefail
+        first_byte=$(gzip -dcf -- "${FASTQ_1[@]}" 2>/dev/null | head -c 1 | wc -c | tr -d ' ')
+        set -o pipefail
+        if [[ "$first_byte" != "0" ]]; then
+            if (( ${#FASTQ_1[@]} == 1 )); then
+                samtools import -@ "$t" -u -1 "${FASTQ_1[0]}" -2 "${FASTQ_2[0]}" 2> "$WORK/fastq_to_sam.err" \
+                    | samtools checksum -@ "$t" -T -o "$WORK/fastq.chk" - 2> "$WORK/fastq_checksum.err"
+                return $?
+            else
+                local all_gz=1 f
+                for f in "${FASTQ_1[@]}" "${FASTQ_2[@]}"; do
+                    [[ "$f" == *.gz ]] || { all_gz=0; break; }
+                done
+                if (( all_gz == 1 )); then
+                    samtools import -@ "$t" -u -1 <(cat "${FASTQ_1[@]}") -2 <(cat "${FASTQ_2[@]}") 2> "$WORK/fastq_to_sam.err" \
+                        | samtools checksum -@ "$t" -T -o "$WORK/fastq.chk" - 2> "$WORK/fastq_checksum.err"
+                    return $?
+                else
+                    samtools import -@ "$t" -u -1 <(gzip -dcf -- "${FASTQ_1[@]}") -2 <(gzip -dcf -- "${FASTQ_2[@]}") 2> "$WORK/fastq_to_sam.err" \
+                        | samtools checksum -@ "$t" -T -o "$WORK/fastq.chk" - 2> "$WORK/fastq_checksum.err"
+                    return $?
+                fi
+            fi
+        fi
+    fi
+    {
+        printf '@HD\tVN:1.6\tSO:unsorted\n'
+        if [[ "$LAYOUT" == paired ]]; then
+            fastq_to_sam 77 yes "${FASTQ_1[@]}" && fastq_to_sam 141 yes "${FASTQ_2[@]}"
+        else
+            fastq_to_sam 4 no "${FASTQ_1[@]}"
+        fi
+    } 2> "$WORK/fastq_to_sam.err" | samtools checksum -@ "$t" -T -o "$WORK/fastq.chk" - 2> "$WORK/fastq_checksum.err"
+}
+
+# The md5 sums are taken before the checks (in parallel across CRAM, CRAI, and BAM) and
+# again after them, so that they belong to the exact bytes that the checks read.
+file_md5 "$CRAM" > "$WORK/md5_before" &
+pid_mb1=$!
+file_md5 "$CRAM.crai" > "$WORK/index_md5_before" 2> /dev/null &
+pid_mb2=$!
+file_md5 "$BAM" > "$WORK/bam_md5_before" &
+pid_mb3=$!
+wait "$pid_mb1" || true
+wait "$pid_mb2" || true
+wait "$pid_mb3" || true
+md5_before=$(cat "$WORK/md5_before" 2>/dev/null || true)
+index_md5_before=$(cat "$WORK/index_md5_before" 2>/dev/null || true)
+bam_md5_before=$(cat "$WORK/bam_md5_before" 2>/dev/null || true)
+
+# Launch independent read-only check passes concurrently across available THREADS.
+T_SUB=$(( THREADS >= 6 ? THREADS / 4 : (THREADS >= 2 ? 2 : 1) ))
+T_FASTQ=$(( THREADS >= 6 ? THREADS / 3 : (THREADS >= 2 ? 2 : 1) ))
+ALL_FIELDS=(-P -C -O -c -b 0xfff -f 0 -F 0 -z all,cigarx -t '*,cF,MD,NM')
+
+# Job 1: file_end quickcheck + BAM idxstats/header + CRAM re-index
+(
+    samtools quickcheck "$CRAM" 2> "$WORK/quickcheck.err"
+    echo $? > "$WORK/quickcheck.rc"
+
+    idx_ok=true
+    samtools idxstats "$BAM" > "$WORK/idxstats.tsv" 2> "$WORK/idxstats.err" || idx_ok=false
+    samtools view -H "$BAM" 2>> "$WORK/idxstats.err" | awk '/^@SQ\t/ { number++ } END { print number + 0 }' > "$WORK/in_bam_header" || idx_ok=false
+    echo "$idx_ok" > "$WORK/idx_ok"
+
+    if [[ -s "$CRAM.crai" ]]; then
+        samtools index -@ "$T_SUB" "$CRAM" "$WORK/new.crai" 2> "$WORK/index.err"
+        echo $? > "$WORK/new_crai.rc"
+    else
+        echo 1 > "$WORK/new_crai.rc"
+    fi
+) &
+pid_j1=$!
+
+# Job 2: FASTQ read checksum (read_count + read_content)
+(
+    run_fastq_checksum "$T_FASTQ"
+    echo $? > "$WORK/fastq.rc"
+) &
+pid_j2=$!
+
+# Job 3: CRAM read_content checksum (default -F 0x900 -> also gives cram_reads count!)
+(
+    samtools checksum -@ "$T_SUB" -T --input-fmt-option "reference=$REF" -o "$WORK/cram.chk" "$CRAM" 2> "$WORK/cram_checksum.err"
+    echo $? > "$WORK/cram.rc"
+) &
+pid_j3=$!
+
+# Job 4: CRAM full-alignment checksum (-f 0 -F 0 -> also gives cram_records count!)
+(
+    samtools checksum -@ "$T_SUB" "${ALL_FIELDS[@]}" -T --input-fmt-option "reference=$REF" -o "$WORK/cram_all.chk" "$CRAM" 2> "$WORK/cram_all.err"
+    echo $? > "$WORK/cram_all.rc"
+) &
+pid_j4=$!
+
+# Job 5: BAM full-alignment checksum (-f 0 -F 0 -> also gives bam_records count!)
+(
+    samtools checksum -@ "$T_SUB" "${ALL_FIELDS[@]}" -T -o "$WORK/bam_all.chk" "$BAM" 2> "$WORK/bam_all.err"
+    echo $? > "$WORK/bam_all.rc"
+) &
+pid_j5=$!
+
+# Job 6: BAM first-nine-fields MD5 in file order
+(
+    alignment_fields "$T_SUB" "$WORK/bam_fields.err" "$BAM" > "$WORK/bam_fields.md5"
+    echo $? > "$WORK/bam_fields.rc"
+) &
+pid_j6=$!
+
+# Job 7: CRAM first-nine-fields MD5 in file order
+(
+    alignment_fields "$T_SUB" "$WORK/cram_fields.err" --input-fmt-option "reference=$REF" "$CRAM" > "$WORK/cram_fields.md5"
+    echo $? > "$WORK/cram_fields.rc"
+) &
+pid_j7=$!
+
+wait "$pid_j1" "$pid_j2" "$pid_j3" "$pid_j4" "$pid_j5" "$pid_j6" "$pid_j7"
 
 # file_end
-if samtools quickcheck "$CRAM" 2> "$WORK/quickcheck.err"; then
+quickcheck_rc=$(cat "$WORK/quickcheck.rc" 2>/dev/null || echo 1)
+if (( quickcheck_rc == 0 )); then
     note file_end pass "the CRAM has its header and its end-of-file marker"
 else
     note file_end fail "samtools quickcheck refuses the file. $(first_words "$WORK/quickcheck.err")"
@@ -259,15 +380,14 @@ fi
 
 # index: the index must belong to this file. A new index of the file must have the same
 # content, and the last sequence of the BAM that holds reads is read through both indexes.
-index_of_bam=true
-samtools idxstats "$BAM" > "$WORK/idxstats.tsv" 2> "$WORK/idxstats.err" || index_of_bam=false
-# An empty output looks like a BAM file without a placed read, so the output must name every sequence of the header.
-in_bam_header=$(samtools view -H "$BAM" 2>> "$WORK/idxstats.err" | awk '/^@SQ\t/ { number++ } END { print number + 0 }') || index_of_bam=false
-in_idxstats=$(awk -F'\t' '$1 != "*"' "$WORK/idxstats.tsv" | wc -l | tr -d ' ')
-sequence=$(awk -F'\t' '$1 != "*" && $3 + $4 > 0 { name = $1 } END { print name }' "$WORK/idxstats.tsv") || index_of_bam=false
+index_of_bam=$(cat "$WORK/idx_ok" 2>/dev/null || echo false)
+in_bam_header=$(cat "$WORK/in_bam_header" 2>/dev/null || echo 0)
+new_crai_rc=$(cat "$WORK/new_crai.rc" 2>/dev/null || echo 1)
+in_idxstats=$(awk -F'\t' '$1 != "*"' "$WORK/idxstats.tsv" 2>/dev/null | wc -l | tr -d ' ')
+sequence=$(awk -F'\t' '$1 != "*" && $3 + $4 > 0 { name = $1 } END { print name }' "$WORK/idxstats.tsv" 2>/dev/null) || index_of_bam=false
 if [[ ! -s "$CRAM.crai" ]]; then
     note index fail "the index $CRAM.crai is missing or empty"
-elif ! samtools index -@ "$THREADS" "$CRAM" "$WORK/new.crai" 2> "$WORK/index.err"; then
+elif (( new_crai_rc != 0 )); then
     note index fail "samtools index cannot make an index of the CRAM. $(first_words "$WORK/index.err")"
 # cmp cannot see that gzip failed, so both files are unpacked first. samtools does not read a cut index.
 elif ! gzip -dc "$CRAM.crai" > "$WORK/index.txt" 2> "$WORK/index.err"; then
@@ -293,16 +413,12 @@ else
     fi
 fi
 
-# Sums of the reads in the FASTQ files. read_count and read_content use them.
-{
-    printf '@HD\tVN:1.6\tSO:unsorted\n'
-    if [[ "$LAYOUT" == paired ]]; then
-        fastq_to_sam 77 yes "${FASTQ_1[@]}" && fastq_to_sam 141 yes "${FASTQ_2[@]}"
-    else
-        fastq_to_sam 4 no "${FASTQ_1[@]}"
-    fi
-} 2> "$WORK/fastq_to_sam.err" | samtools checksum -T -o "$WORK/fastq.chk" - 2> "$WORK/fastq_checksum.err"
-fastq_status=$?
+# Collect checksum outputs computed in Jobs 2-5 (also supplying exact record/read counts without 3 extra scans)
+fastq_status=$(cat "$WORK/fastq.rc" 2>/dev/null || echo 1)
+cram_status=$(cat "$WORK/cram.rc" 2>/dev/null || echo 1)
+cram_all_status=$(cat "$WORK/cram_all.rc" 2>/dev/null || echo 1)
+bam_status=$(cat "$WORK/bam_all.rc" 2>/dev/null || echo 1)
+
 # columns: group, QC, count, flag+seq, +name, +qual, +aux, combined
 fastq_reads=$(sums_of "$WORK/fastq.chk" 3)
 fastq_sums=$(sums_of "$WORK/fastq.chk" 3-6)
@@ -314,12 +430,30 @@ elif (( fastq_status != 0 )) || ! is_number "$fastq_reads"; then
     fastq_sums="not readable ($(first_words "$WORK/fastq_to_sam.err")$(first_words "$WORK/fastq_checksum.err"))"
 fi
 
+cram_records=$(sums_of "$WORK/cram_all.chk" 3)
+if (( cram_all_status == 0 )) && [[ -z "$cram_records" ]] && is_empty_checksum_report "$WORK/cram_all.chk"; then
+    cram_records=0
+elif (( cram_all_status != 0 )) || ! is_number "$cram_records"; then
+    cram_records="not readable"
+fi
+
+bam_records=$(sums_of "$WORK/bam_all.chk" 3)
+if (( bam_status == 0 )) && [[ -z "$bam_records" ]] && is_empty_checksum_report "$WORK/bam_all.chk"; then
+    bam_records=0
+elif (( bam_status != 0 )) || ! is_number "$bam_records"; then
+    bam_records="not readable"
+fi
+
+cram_reads=$(sums_of "$WORK/cram.chk" 3)
+if (( cram_status == 0 )) && [[ -z "$cram_reads" ]] && is_empty_checksum_report "$WORK/cram.chk"; then
+    cram_reads=0
+elif (( cram_status != 0 )) || ! is_number "$cram_reads"; then
+    cram_reads="not readable"
+fi
+
 # read_count
-cram_records=$(samtools view -@ "$THREADS" -c --input-fmt-option "reference=$REF" "$CRAM" 2> "$WORK/count.err") || cram_records="not readable"
-bam_records=$(samtools view -@ "$THREADS" -c "$BAM" 2>> "$WORK/count.err") || bam_records="not readable"
-cram_reads=$(samtools view -@ "$THREADS" -c -F 0x900 --input-fmt-option "reference=$REF" "$CRAM" 2>> "$WORK/count.err") || cram_reads="not readable"
 detail="records: CRAM $cram_records, BAM $bam_records. Reads: CRAM $cram_reads, FASTQ $fastq_reads"
-if is_number "$cram_records" && is_number "$bam_records" && is_number "$fastq_reads" \
+if is_number "$cram_records" && is_number "$bam_records" && is_number "$fastq_reads" && is_number "$cram_reads" \
         && [[ "$cram_records" == "$bam_records" && "$cram_reads" == "$fastq_reads" ]]; then
     note read_count pass "$detail"
 else
@@ -327,8 +461,6 @@ else
 fi
 
 # read_content
-samtools checksum -@ "$THREADS" -T --input-fmt-option "reference=$REF" -o "$WORK/cram.chk" "$CRAM" 2> "$WORK/cram_checksum.err"
-cram_status=$?
 cram_sums=$(sums_of "$WORK/cram.chk" 3-6)
 if (( cram_status == 0 )) && [[ -z "$cram_sums" ]] && [[ "$cram_records" == "0" ]] && is_empty_checksum_report "$WORK/cram.chk"; then
     cram_sums="0 (empty)"
@@ -412,13 +544,7 @@ else
     note reference fail "$reference_problem$left_out"
 fi
 
-# alignments. The options are written out, so that the check does not change when a later
-# samtools gives --all another meaning. Without -M there is no sum over the mate fields.
-ALL_FIELDS=(-P -C -O -c -b 0xfff -f 0 -F 0 -z all,cigarx -t '*,cF,MD,NM')
-samtools checksum -@ "$THREADS" "${ALL_FIELDS[@]}" -T -o "$WORK/bam_all.chk" "$BAM" 2> "$WORK/bam_all.err"
-bam_status=$?
-samtools checksum -@ "$THREADS" "${ALL_FIELDS[@]}" -T --input-fmt-option "reference=$REF" -o "$WORK/cram_all.chk" "$CRAM" 2> "$WORK/cram_all.err"
-cram_all_status=$?
+# alignments (results already computed concurrently in Jobs 4-7 above)
 # columns: group, QC, count, flag+seq, +name, +qual, +aux, +chr/pos, +cigar, combined
 bam_all=$(sums_of "$WORK/bam_all.chk" 3-10)
 cram_all=$(sums_of "$WORK/cram_all.chk" 3-10)
@@ -432,10 +558,10 @@ if (( cram_all_status == 0 )) && [[ -z "$cram_all" ]] && [[ "$cram_records" == "
 elif (( cram_all_status != 0 )) || [[ -z "$cram_all" ]]; then
     cram_all="not readable ($(first_words "$WORK/cram_all.err"))"
 fi
-bam_fields=$(alignment_fields "$WORK/bam_fields.err" "$BAM")
-bam_fields_status=$?
-cram_fields=$(alignment_fields "$WORK/cram_fields.err" --input-fmt-option "reference=$REF" "$CRAM")
-cram_fields_status=$?
+bam_fields=$(cat "$WORK/bam_fields.md5" 2>/dev/null || true)
+bam_fields_status=$(cat "$WORK/bam_fields.rc" 2>/dev/null || echo 1)
+cram_fields=$(cat "$WORK/cram_fields.md5" 2>/dev/null || true)
+cram_fields_status=$(cat "$WORK/cram_fields.rc" 2>/dev/null || echo 1)
 (( bam_fields_status == 0 )) && [[ -n "$bam_fields" ]] || bam_fields="not readable ($(first_words "$WORK/bam_fields.err"))"
 (( cram_fields_status == 0 )) && [[ -n "$cram_fields" ]] || cram_fields="not readable ($(first_words "$WORK/cram_fields.err"))"
 detail="count and sums over flag and bases, name, qualities, tags, place, mapping quality and CIGAR, all. BAM [$bam_all], CRAM [$cram_all]. md5 sum of the first nine fields of all records in file order: BAM $bam_fields, CRAM $cram_fields"
@@ -469,15 +595,24 @@ else
     note alignments fail "$detail"
 fi
 
-md5_after=$(file_md5 "$CRAM")
+file_md5 "$CRAM" > "$WORK/md5_after" &
+pid_ma1=$!
+file_md5 "$CRAM.crai" > "$WORK/index_md5_after" 2> /dev/null &
+pid_ma2=$!
+file_md5 "$BAM" > "$WORK/bam_md5_after" &
+pid_ma3=$!
+wait "$pid_ma1" || true
+wait "$pid_ma2" || true
+wait "$pid_ma3" || true
+md5_after=$(cat "$WORK/md5_after" 2>/dev/null || true)
 if ! is_md5 "$md5_before" || [[ "$md5_before" != "$md5_after" ]]; then
     note file_end fail "the CRAM file changed while it was checked, or it has no md5 sum (before '$md5_before', after '$md5_after')"
 fi
-index_md5_after=$(file_md5 "$CRAM.crai" 2> /dev/null)
+index_md5_after=$(cat "$WORK/index_md5_after" 2>/dev/null || true)
 if ! is_md5 "$index_md5_before" || [[ "$index_md5_before" != "$index_md5_after" ]]; then
     note index fail "the index changed while the CRAM file was checked, or it has no md5 sum (before '$index_md5_before', after '$index_md5_after')"
 fi
-bam_md5_after=$(file_md5 "$BAM")
+bam_md5_after=$(cat "$WORK/bam_md5_after" 2>/dev/null || true)
 if ! is_md5 "$bam_md5_before" || [[ "$bam_md5_before" != "$bam_md5_after" ]]; then
     note alignments fail "the BAM file changed while the CRAM file was checked, or it has no md5 sum (before '$bam_md5_before', after '$bam_md5_after')"
 fi

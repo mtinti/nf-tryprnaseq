@@ -91,7 +91,7 @@
                 },
                 "bowtie2_args": {
                     "type": "string",
-                    "default": "--very-sensitive-local --reorder",
+                    "default": "--very-sensitive-local",
                     "description": "Extra arguments passed to Bowtie2 alignment."
                 },
                 "minimap2_preset": {
@@ -143,10 +143,16 @@
                     "default": true,
                     "description": "Pass -O to featureCounts to count reads overlapping multiple features (matches myRna-seq default)."
                 },
+                "markduplicates_tool": {
+                    "type": "string",
+                    "default": "samtools",
+                    "enum": ["samtools", "picard"],
+                    "description": "Duplicate-marking backend for Illumina alignments: multi-threaded C 'samtools' (default; streams fixmate+sort+markdup+index) or legacy single-threaded 'picard' (used by myrnaseq_compat)."
+                },
                 "remove_duplicates": {
                     "type": "boolean",
                     "default": false,
-                    "description": "Remove duplicates in Picard MarkDuplicates (applied consistently to BAM, counts, and bigWigs; incompatible with --write_cram)."
+                    "description": "Remove duplicates during duplicate marking (applied consistently to BAM, counts, and bigWigs; incompatible with --write_cram)."
                 },
                 "coverage_ignore_duplicates": {
                     "type": "boolean",

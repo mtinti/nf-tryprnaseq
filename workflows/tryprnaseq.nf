@@ -21,6 +21,7 @@ include { NANOPLOT                                         } from '../modules/nf
 include { MINIMAP2_ALIGN                                   } from '../modules/nf-core/minimap2/align/main'
 include { SAMTOOLS_MERGE                                   } from '../modules/nf-core/samtools/merge/main'
 include { PICARD_MARKDUPLICATES                            } from '../modules/nf-core/picard/markduplicates/main'
+include { SAMTOOLS_MARKDUP                                 } from '../modules/local/samtools_markdup/main'
 include { SAMTOOLS_INDEX                                   } from '../modules/nf-core/samtools/index/main'
 include { PUBLISH_FINAL_BAM                                } from '../modules/local/publish_final_bam/main'
 include { CRAM_ARCHIVE                                     } from '../modules/local/cram_archive/main'
@@ -239,12 +240,14 @@ workflow TRYPRNASEQ {
         ch_multiqc_files = ch_multiqc_files.mix(FASTP_COMPAT.out.json.map { it[1] })
     }
 
+    def use_samtools_markdup = (params.markduplicates_tool == 'samtools') && !params.skip_markduplicates
+
     BOWTIE2_ALIGN (
         ch_trimmed_reads,
         ch_bt2_index,
         ch_fasta,
         false,
-        true
+        !use_samtools_markdup
     )
     ch_multiqc_files = ch_multiqc_files.mix(BOWTIE2_ALIGN.out.log.map { it[1] })
 
@@ -317,8 +320,30 @@ workflow TRYPRNASEQ {
     ch_sample_fastqs = ch_assembled_samples
         .map { meta, _bams, fq1, fq2 -> [ meta.id, fq1, fq2 ] }
 
-    ch_grouped_bams = ch_assembled_samples
+    //
+    // 5. Mark/remove duplicates (Illumina only, unless skipped) + index final BAM
+    //    - Modern default (--markduplicates_tool samtools): streams unsorted lane BAM(s)
+    //      directly through samtools fixmate + sort + markdup --write-index in one C pipe.
+    //    - Compatibility mode (--markduplicates_tool picard): coordinate SAMTOOLS_MERGE
+    //      -> PICARD_MARKDUPLICATES -> SAMTOOLS_INDEX for exact myRna-seq parity.
+    //
+    ch_assembled_samples
         .map { meta, bams, _fq1, _fq2 -> [ meta, bams ] }
+        .branch { meta, bams ->
+            samtools_md : meta.read_type != 'nanopore' && use_samtools_markdup
+            standard    : true
+        }
+        .set { ch_dedup_route }
+
+    SAMTOOLS_MARKDUP (
+        ch_dedup_route.samtools_md
+    )
+    ch_multiqc_files = ch_multiqc_files.mix(SAMTOOLS_MARKDUP.out.metrics.map { it[1] })
+
+    ch_samtools_bam_bai = SAMTOOLS_MARKDUP.out.bam
+        .join(SAMTOOLS_MARKDUP.out.bai, failOnDuplicate: true)
+
+    ch_grouped_bams = ch_dedup_route.standard
         .branch { meta, bams ->
             multi  : bams.size() > 1
             single : true
@@ -333,9 +358,6 @@ workflow TRYPRNASEQ {
     ch_sample_bam = SAMTOOLS_MERGE.out.bam
         .mix(ch_grouped_bams.single.map { meta, bams -> [ meta, bams[0] ] })
 
-    //
-    // 5. Mark/remove duplicates (Illumina only, unless skipped) + index final BAM
-    //
     ch_sample_bam
         .branch { meta, bam ->
             markdup : meta.read_type != 'nanopore' && !params.skip_markduplicates
@@ -356,6 +378,7 @@ workflow TRYPRNASEQ {
 
     ch_bam_bai = ch_final_bam
         .join(SAMTOOLS_INDEX.out.index, failOnDuplicate: true)
+        .mix(ch_samtools_bam_bai)
 
     //
     // 5b. Unified final BAM+BAI export (--save_bam) & full 6-check CRAM archive (--write_cram)
@@ -605,6 +628,7 @@ workflow TRYPRNASEQ {
                 list_f.collect { f -> "NanoStat\tall_sections\t${meta.id}\t${f.name}\t1" }
             })
             .mix(PICARD_MARKDUPLICATES.out.metrics.map { meta, f -> "Picard\tDuplicationMetrics\t${meta.id}\t${f.name}\t0" })
+            .mix(SAMTOOLS_MARKDUP.out.metrics.map { meta, f -> "Samtools\tmarkdup\t${meta.id}\t${f.name}\t0" })
             .mix(SAMTOOLS_FLAGSTAT.out.flagstat.map { meta, f -> "Samtools\tflagstat\t${meta.id}\t${f.name}\t1" })
             .mix(SAMTOOLS_IDXSTATS.out.idxstats.map { meta, f -> "Samtools\tidxstats\t${meta.id}\t${f.name}\t1" })
             .mix(SAMTOOLS_STATS.out.stats.map { meta, f -> "Samtools\tstats\t${meta.id}\t${f.name}\t1" })

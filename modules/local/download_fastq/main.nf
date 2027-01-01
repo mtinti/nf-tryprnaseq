@@ -1,6 +1,6 @@
 process DOWNLOAD_FASTQ {
     tag "$meta.id"
-    label 'process_single'
+    label 'process_low'
 
     conda "conda-forge::curl=8.11.1"
     container "${ workflow.containerEngine in ['singularity', 'apptainer'] && !task.ext.singularity_pull_docker_container ?
@@ -20,10 +20,13 @@ process DOWNLOAD_FASTQ {
     script:
     prefix = task.ext.prefix ?: "${meta.id}"
     def url_list = (urls instanceof List) ? urls : [ urls ]
+    def md5_1    = (meta.md5_1 ?: '').toString().trim().toLowerCase()
+    def md5_2    = (meta.md5_2 ?: '').toString().trim().toLowerCase()
     def dl_fn = '''
     download_one() {
         local url="$1"
         local dest="$2"
+        local expected_md5="${3:-}"
         local part="${dest}.part"
         local max_tries=8
         local round=0
@@ -52,6 +55,17 @@ process DOWNLOAD_FASTQ {
                     after=$(wc -c < "$part" | tr -d ' ')
                 fi
                 if [ "$rc" -eq 0 ] && [ -s "$part" ] && [[ "$code" =~ ^(200|206|226|250)$ ]]; then
+                    if [ -n "$expected_md5" ]; then
+                        local got_md5
+                        got_md5=$(md5sum "$part" | awk '{print tolower($1)}')
+                        if [ "$got_md5" != "$expected_md5" ]; then
+                            echo "WARNING: inline MD5 mismatch for ${dest} (expected ${expected_md5}, got ${got_md5}); discarding partial/corrupt file and restarting from byte 0 (round=$((round+1)) try=${try}/${max_tries})" >&2
+                            rm -f "$part" "${part}.err"
+                            sleep 5
+                            try=$(( try + 1 ))
+                            continue
+                        fi
+                    fi
                     rm -f "${part}.err"
                     mv "$part" "$dest"
                     return 0
@@ -95,7 +109,7 @@ process DOWNLOAD_FASTQ {
         """
         set -euo pipefail
         ${dl_fn}
-        download_one "${u1}" "${prefix}.fastq.gz"
+        download_one "${u1}" "${prefix}.fastq.gz" "${md5_1}"
         """
     } else {
         def u1 = url_list[0].toString()
@@ -103,8 +117,17 @@ process DOWNLOAD_FASTQ {
         """
         set -euo pipefail
         ${dl_fn}
-        download_one "${u1}" "${prefix}_R1.fastq.gz"
-        download_one "${u2}" "${prefix}_R2.fastq.gz"
+        download_one "${u1}" "${prefix}_R1.fastq.gz" "${md5_1}" &
+        pid1=\$!
+        download_one "${u2}" "${prefix}_R2.fastq.gz" "${md5_2}" &
+        pid2=\$!
+        rc1=0; rc2=0
+        wait "\$pid1" || rc1=\$?
+        wait "\$pid2" || rc2=\$?
+        if [ "\$rc1" -ne 0 ] || [ "\$rc2" -ne 0 ]; then
+            echo "ERROR: Paired FASTQ download failed (R1 rc=\$rc1, R2 rc=\$rc2)" >&2
+            exit 1
+        fi
         """
     }
 
