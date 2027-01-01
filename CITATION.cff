@@ -1,0 +1,22 @@
+cff-version: 1.2.0
+message: "If you use this pipeline, please cite it with the details below."
+type: software
+title: "mtinti/nf-tryprnaseq"
+abstract: "An RNA-seq pipeline for kinetoplastids and other organisms with intronless genomes, written in Nextflow DSL2 with nf-core modules."
+authors:
+  - family-names: Tinti
+    given-names: Michele
+    affiliation: "University of Dundee"
+version: 1.0.0
+date-released: 2027-01-01
+license: MIT
+repository-code: "https://github.com/mtinti/nf-tryprnaseq"
+url: "https://github.com/mtinti/nf-tryprnaseq"
+keywords:
+  - RNA-seq
+  - Nextflow
+  - nf-core
+  - kinetoplastid
+  - Trypanosoma brucei
+  - Oxford Nanopore
+  - bioinformatics

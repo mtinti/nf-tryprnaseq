@@ -1,5 +1,5 @@
 //
-// Subworkflow with functionality specific to the mtinti/tryprnaseq pipeline
+// Subworkflow with functionality specific to the mtinti/nf-tryprnaseq pipeline
 //
 
 include { UTILS_NFSCHEMA_PLUGIN     } from '../../nf-core/utils_nfschema_plugin'

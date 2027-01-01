@@ -1,7 +1,7 @@
 {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
-    "$id": "https://raw.githubusercontent.com/mtinti/tryprnaseq/master/assets/schema_input.json",
-    "title": "mtinti/tryprnaseq pipeline - params.input schema",
+    "$id": "https://raw.githubusercontent.com/mtinti/nf-tryprnaseq/master/assets/schema_input.json",
+    "title": "mtinti/nf-tryprnaseq pipeline - params.input schema",
     "description": "Schema for the samplesheet CSV provided with --input",
     "type": "array",
     "minItems": 1,

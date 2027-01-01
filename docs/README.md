@@ -1,6 +1,6 @@
-# mtinti/tryprnaseq: Documentation
+# mtinti/nf-tryprnaseq: Documentation
 
-The mtinti/tryprnaseq documentation is split into the following pages:
+The mtinti/nf-tryprnaseq documentation is split into the following pages:
 
 - [Usage](usage.md)
   - An overview of how the pipeline works, how to run it and a description of all of the different command-line flags.

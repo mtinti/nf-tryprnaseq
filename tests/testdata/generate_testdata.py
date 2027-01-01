@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate deterministic synthetic test data for mtinti/tryprnaseq.
+"""Generate deterministic synthetic test data for mtinti/nf-tryprnaseq.
 
 Contig 1 (`test_genome`, 5,000 bp) is byte-for-byte identical to the original
 myRna-seq synthetic genome (seed=42) so the deposited NCBI SRA test accession

@@ -1,6 +1,6 @@
 nextflow_pipeline {
 
-    name "Test mtinti/tryprnaseq ground-truth synthetic suite"
+    name "Test mtinti/nf-tryprnaseq ground-truth synthetic suite"
     script "../main.nf"
     tag "pipeline"
     tag "ci"

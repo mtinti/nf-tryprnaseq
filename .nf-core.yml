@@ -58,9 +58,9 @@ template:
   description: Kinetoplastid and intronless-genome RNA-seq pipeline using genomic
     Bowtie2, dual all/unique quantification, and Nanopore support
   author: Michele Tinti
-  version: 0.1.0dev
+  version: 1.0.0
   force: true
-  outdir: /Users/mtinti/git_projects/nf-tryprnaseq
+  outdir: .
   skip_features:
     - is_nfcore
     - igenomes

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Convert a myRna-seq CSV sample sheet into a mtinti/tryprnaseq samplesheet.csv.
+"""Convert a myRna-seq CSV sample sheet into a mtinti/nf-tryprnaseq samplesheet.csv.
 
 Preserves multi-lane run_tag grouping, per-row RG library names (`<sample_name>_lib`),
 SRA accessions (`source_type=sra_paired`), Nanopore read_type, and rewrites ENA

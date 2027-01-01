@@ -1,4 +1,4 @@
-# mtinti/tryprnaseq: Citations
+# mtinti/nf-tryprnaseq: Citations
 
 ## [nf-core](https://pubmed.ncbi.nlm.nih.gov/32055031/)
 

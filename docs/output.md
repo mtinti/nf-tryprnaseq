@@ -1,4 +1,4 @@
-# mtinti/tryprnaseq: Output
+# mtinti/nf-tryprnaseq: Output
 
 ## Introduction
 

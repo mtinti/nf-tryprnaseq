@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate animated nf-core-style metro-map SVG diagrams (light & dark) for mtinti/tryprnaseq.
+"""Generate animated nf-core-style metro-map SVG diagrams (light & dark) for mtinti/nf-tryprnaseq.
 
 Sized and typographically tuned for crisp legibility at GitHub README width (~900 px).
 Uses pure SVG CSS @keyframes (stroke-dashoffset flow streaks) + SMIL <animateMotion>

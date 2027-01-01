@@ -1,0 +1,21 @@
+{
+  "title": "mtinti/nf-tryprnaseq",
+  "upload_type": "software",
+  "description": "<p>An RNA-seq pipeline for kinetoplastids and other organisms with intronless genomes. It is written in Nextflow DSL2 and uses nf-core modules. The pipeline aligns Illumina reads to the genome with Bowtie2 and Oxford Nanopore reads with minimap2. It counts all reads and uniquely mapped reads separately, and it can export verified CRAM files.</p>",
+  "creators": [
+    {
+      "name": "Tinti, Michele",
+      "affiliation": "University of Dundee"
+    }
+  ],
+  "access_right": "open",
+  "license": "mit",
+  "keywords": ["RNA-seq", "Nextflow", "nf-core", "kinetoplastid", "Trypanosoma brucei", "Oxford Nanopore", "bioinformatics"],
+  "related_identifiers": [
+    {
+      "identifier": "https://github.com/mtinti/nf-tryprnaseq",
+      "relation": "isSupplementTo",
+      "resource_type": "software"
+    }
+  ]
+}

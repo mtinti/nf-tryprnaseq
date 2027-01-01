@@ -1,5 +1,5 @@
 name: Feature request
-description: Suggest an idea for the mtinti/tryprnaseq pipeline
+description: Suggest an idea for the mtinti/nf-tryprnaseq pipeline
 labels: enhancement
 body:
   - type: textarea

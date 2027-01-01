@@ -1,7 +1,7 @@
 {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
-    "$id": "https://raw.githubusercontent.com/mtinti/tryprnaseq/master/nextflow_schema.json",
-    "title": "mtinti/tryprnaseq pipeline parameters",
+    "$id": "https://raw.githubusercontent.com/mtinti/nf-tryprnaseq/master/nextflow_schema.json",
+    "title": "mtinti/nf-tryprnaseq pipeline parameters",
     "description": "Kinetoplastid and intronless-genome RNA-seq pipeline using genomic Bowtie2, dual all/unique quantification, and Nanopore support",
     "type": "object",
     "$defs": {
