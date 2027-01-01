@@ -3,7 +3,9 @@
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## Unreleased
+## v1.2.0 - 2027-01-01
+
+Performance release introducing streamed C-based duplicate marking (`samtools markdup`), faster CRAM archival and verification, inline download MD5 self-healing, fast intermediate compression, and uncapped `dundee_slurm` thread scaling. On a 72.2M paired-end read benchmark (`ERR15084297`, 32 cores), compute time dropped `1.88x` under `myrnaseq_compat` (0/8,963 feature count differences and byte-identical BigWigs) and `2.68x` under default `--markduplicates_tool samtools` (0/8,963 feature count differences).
 
 ### `Added`
 

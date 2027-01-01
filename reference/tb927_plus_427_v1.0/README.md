@@ -34,7 +34,7 @@ The folder was first released with the pipeline myRna-seq v1.0. The genome, the 
 1. Get the repository, which holds this folder.
 
    ```bash
-   git clone --branch 1.1.1 https://github.com/mtinti/nf-tryprnaseq
+   git clone --branch 1.2.0 https://github.com/mtinti/nf-tryprnaseq
    cd nf-tryprnaseq
    ```
 

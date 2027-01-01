@@ -7,7 +7,7 @@ authors:
   - family-names: Tinti
     given-names: Michele
     affiliation: "University of Dundee"
-version: 1.1.1
+version: 1.2.0
 date-released: 2027-01-01
 license: MIT
 repository-code: "https://github.com/mtinti/nf-tryprnaseq"
