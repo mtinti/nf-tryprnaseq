@@ -160,28 +160,42 @@ workflow TRYPRNASEQ {
             [ meta, sorted_reads ]
         }
 
-    ch_direct_files = ch_input_branched.local.mix(ch_downloaded_reads)
-
-    ch_direct_files
+    // Remote reads with expected MD5 are verified inline inside DOWNLOAD_FASTQ and emit
+    // the same per-lane *.md5.verified receipt (published to qc/md5) without re-reading the file.
+    // Local reads with expected MD5 go through CHECK_MD5 and join through the same receipt gate.
+    ch_input_branched.local
         .branch { meta, reads ->
             has_md5 : meta.md5_1 || meta.md5_2
             no_md5  : true
         }
-        .set { ch_direct_branched }
+        .set { ch_local_branched }
 
     CHECK_MD5 (
-        ch_direct_branched.has_md5.map { meta, reads ->
+        ch_local_branched.has_md5.map { meta, reads ->
             def md5s = meta.single_end ? [ meta.md5_1 ?: '' ] : [ meta.md5_1 ?: '', meta.md5_2 ?: '' ]
             [ meta, reads, md5s ]
         }
     )
 
-    ch_verified_direct = ch_direct_branched.has_md5
+    ch_downloaded_reads
+        .branch { meta, reads ->
+            has_md5 : meta.md5_1 || meta.md5_2
+            no_md5  : true
+        }
+        .set { ch_downloaded_branched }
+
+    ch_verified_local = ch_local_branched.has_md5
         .join(CHECK_MD5.out.verified, failOnDuplicate: true)
         .map { meta, reads, _verified -> [ meta, reads ] }
 
-    ch_reads = ch_verified_direct
-        .mix(ch_direct_branched.no_md5)
+    ch_verified_remote = ch_downloaded_branched.has_md5
+        .join(DOWNLOAD_FASTQ.out.md5_verified, failOnDuplicate: true)
+        .map { meta, reads, _verified -> [ meta, reads ] }
+
+    ch_reads = ch_verified_local
+        .mix(ch_local_branched.no_md5)
+        .mix(ch_verified_remote)
+        .mix(ch_downloaded_branched.no_md5)
         .mix(ch_sra_reads)
 
     //
