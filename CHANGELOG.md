@@ -3,9 +3,15 @@
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## Unreleased
+## v1.1.0 - 2027-01-01
 
-- The README and `CITATION.cff` name the Zenodo DOI of the pipeline.
+This release adds the reference genome and the files of the VSG meta-analysis, so that the repository holds all that the study needs. The code of the pipeline is that of v1.0.0.
+
+### `Added`
+
+- `reference/tb927_plus_427_v1.0/`: the reference genome tb927_plus_427_v1.0 and its annotation, with the list of genes to use with care and the list of changes. The files are those of myRna-seq v1.0. The README gives the instructions for this pipeline.
+- `studies/vsg_meta_analysis/`: the sample sheet of the 385 runs in the format of this pipeline, the list of runs and the two experiment tables.
+- The README names the Zenodo DOI of the pipeline, and `CITATION.cff` carries it.
 - The README shows badges for the latest release, the licence, the Nextflow version, Docker and Singularity.
 - The README credits the AI coding assistants that helped to develop the pipeline.
 

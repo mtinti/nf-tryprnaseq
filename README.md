@@ -41,8 +41,8 @@ nextflow run . -profile test,docker --outdir results_test
 # note: these match the VSG v2 study parameters, not the older config.yaml local/MAPQ 2 defaults)
 nextflow run . -profile myrnaseq_compat,singularity \
   --input samplesheet.csv \
-  --fasta tb927_plus_427_v1.0.fa.gz \
-  --gtf tb927_plus_427_v1.0.gtf.gz \
+  --fasta reference/tb927_plus_427_v1.0/tb927_plus_427_v1.0.fa.gz \
+  --gtf reference/tb927_plus_427_v1.0/tb927_plus_427_v1.0.gtf.gz \
   --outdir results
 ```
 
@@ -67,6 +67,15 @@ Multiple rows sharing the same `sample` ID are aligned independently (preserving
 > **Output directory hygiene & launcher handoff**: Give each distinct run or Slurm array task its own fresh `--outdir` (while retaining `-work-dir` for `-resume`). Only accept outputs after Nextflow exits `0`, then verify published paths, byte sizes, matrix sample headers, CRAM MD5 digests, and MultiQC source attribution against `pipeline_info/run_inventory.tsv` with:
 > `bin/verify_run_completeness.py --verify-outdir <OUTDIR> --expected-samples <S1,S2,...> [--expect-bam] [--expect-cram] [--expect-coverage] [--require-file multiqc/multiqc_report.html] [--custom-multiqc-config]`
 > *(Pass `--custom-multiqc-config` when verifying a run launched with a custom `--multiqc_config`.)*
+
+## Reference Genome and Study Files
+
+The repository holds two folders of data next to the code:
+
+- [`reference/tb927_plus_427_v1.0/`](reference/tb927_plus_427_v1.0/README.md): a reference genome and annotation for RNA-seq of *Trypanosoma brucei* Lister 427 cells. It joins the chromosomes of strain TREU927 with the VSGs, expression sites and procyclin genes of Lister 427. Its README describes the settings, the tests and the limits.
+- [`studies/vsg_meta_analysis/`](studies/vsg_meta_analysis/README.md): the sample sheet of 385 published runs on the control of VSG expression, and the tables that say which runs are compared with which.
+
+Both folders were first released with the pipeline [myRna-seq](https://github.com/mtinti/myRna-seq) v1.0. With the profile `myrnaseq_compat`, this pipeline gives the same counts as myRna-seq v1.0 for the runs of the study.
 
 ## Credits & Citations
 
