@@ -410,7 +410,7 @@ def build_svg(theme_name: str) -> str:
     {interchange(656, 456, 488,        "samtools merge",  "multi-lane",           "above", dx=12)}
 
     <!-- Stage 3: Dedup & Index -->
-    {station(776, 376, c["illumina"],  "Picard MarkDup",  "mark / opt. rm",       "above")}
+    {station(776, 376, c["illumina"],  "MarkDuplicates",  "samtools / Picard",    "above")}
     {interchange(856, 456, 488,        "samtools index",  "BAM + BAI",            "below", dx=-22)}
 
     <!-- Stage 4: Parallel Quantification, Coverage, QC & Archival -->

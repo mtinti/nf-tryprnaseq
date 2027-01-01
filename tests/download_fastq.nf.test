@@ -78,6 +78,7 @@ nextflow_process {
             def outFiles = process.out.reads.get(0)[1].sort { path(it).fileName.toString() }
             assert path(outFiles[0]).md5 == path("${projectDir}/tests/testdata/reads/pe_rev_R1.fastq.gz").md5
             assert path(outFiles[1]).md5 == path("${projectDir}/tests/testdata/reads/pe_rev_R2.fastq.gz").md5
+            assert process.out.md5_verified.size() == 0
         }
     }
 
@@ -133,6 +134,108 @@ nextflow_process {
             assert process.success
             def outFile = process.out.reads.get(0)[1]
             assert path(outFile).md5 == path("${projectDir}/tests/testdata/reads/se_fwd.fastq.gz").md5
+        }
+    }
+
+    test("Inline MD5 mismatch on first download discards corrupt file, self-heals on retry, and emits verified receipt") {
+
+        when {
+            params {
+                outdir = "$outputDir"
+            }
+            process {
+                """
+                def srcBytes = file("${projectDir}/tests/testdata/reads/se_fwd.fastq.gz").bytes
+                def expMd5   = java.security.MessageDigest.getInstance('MD5').digest(srcBytes).encodeHex().toString()
+                def corrupt  = java.util.Arrays.copyOf(srcBytes, srcBytes.length)
+                corrupt[0]   = (byte) (corrupt[0] ^ 0xFF)
+                def hits     = new java.util.concurrent.atomic.AtomicInteger(0)
+                def srv      = com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress('0.0.0.0', 0), 0)
+                srv.setExecutor(java.util.concurrent.Executors.newSingleThreadExecutor { r ->
+                    def t = new Thread(r)
+                    t.daemon = true
+                    t
+                })
+                srv.createContext('/se_md5.fastq.gz', { ex ->
+                    int n = hits.incrementAndGet()
+                    byte[] payload = (n == 1) ? corrupt : srcBytes
+                    ex.sendResponseHeaders(200, payload.length)
+                    ex.responseBody.write(payload)
+                    ex.responseBody.close()
+                })
+                srv.start()
+                workflow.onComplete { srv.stop(0) }
+                def port  = srv.address.port
+                def isMac = System.getProperty('os.name').toLowerCase().contains('mac')
+                def host  = isMac ? 'host.docker.internal' : '172.17.0.1'
+                input[0] = [
+                    [ id: 'HTTP_MD5_HEAL', single_end: true, md5_1: expMd5 ],
+                    [ "http://\${host}:\${port}/se_md5.fastq.gz" ]
+                ]
+                """
+            }
+        }
+
+        then {
+            assert process.success
+            def outFile = process.out.reads.get(0)[1]
+            def rawMd5  = java.security.MessageDigest.getInstance('MD5').digest(file("${projectDir}/tests/testdata/reads/se_fwd.fastq.gz").bytes).encodeHex().toString()
+            assert path(outFile).md5 == path("${projectDir}/tests/testdata/reads/se_fwd.fastq.gz").md5
+            assert process.out.md5_verified.size() == 1
+            def receiptText = path(process.out.md5_verified.get(0)[1]).text.trim()
+            assert receiptText == "HTTP_MD5_HEAL.fastq.gz\t${rawMd5}\tOK"
+        }
+    }
+
+    test("Persistent MD5 mismatch fails fast after 2 complete downloads with non-retryable exit 42") {
+
+        when {
+            params {
+                outdir = "$outputDir"
+            }
+            process {
+                """
+                def srcBytes  = file("${projectDir}/tests/testdata/reads/se_fwd.fastq.gz").bytes
+                def wrongMd5  = '00000000000000000000000000000000'
+                def hits      = new java.util.concurrent.atomic.AtomicInteger(0)
+                def hitsFile  = new File("${outputDir}/http_hits.txt")
+                hitsFile.parentFile.mkdirs()
+                def srv       = com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress('0.0.0.0', 0), 0)
+                srv.setExecutor(java.util.concurrent.Executors.newSingleThreadExecutor { r ->
+                    def t = new Thread(r)
+                    t.daemon = true
+                    t
+                })
+                srv.createContext('/se_bad_md5.fastq.gz', { ex ->
+                    int n = hits.incrementAndGet()
+                    hitsFile.text = n.toString()
+                    ex.sendResponseHeaders(200, srcBytes.length)
+                    ex.responseBody.write(srcBytes)
+                    ex.responseBody.close()
+                })
+                srv.start()
+                workflow.onComplete { srv.stop(0) }
+                def port  = srv.address.port
+                def isMac = System.getProperty('os.name').toLowerCase().contains('mac')
+                def host  = isMac ? 'host.docker.internal' : '172.17.0.1'
+                input[0] = [
+                    [ id: 'HTTP_MD5_BAD', single_end: true, md5_1: wrongMd5 ],
+                    [ "http://\${host}:\${port}/se_bad_md5.fastq.gz" ]
+                ]
+                """
+            }
+        }
+
+        then {
+            def actualMd5 = java.security.MessageDigest.getInstance('MD5').digest(file("${projectDir}/tests/testdata/reads/se_fwd.fastq.gz").bytes).encodeHex().toString()
+            assert !process.success
+            // Exact 2 HTTP requests proves bounded inline MD5 retries (not 48) AND zero Nextflow task retries
+            assert file("$outputDir/http_hits.txt").text.trim() == '2'
+            def logText = (process.stdout + process.stderr).join('\n')
+            assert logText.contains('terminated with an error exit status (42)')
+            assert logText.contains('Persistent MD5 mismatch')
+            assert logText.contains('00000000000000000000000000000000')
+            assert logText.contains(actualMd5)
         }
     }
 }

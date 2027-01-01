@@ -165,7 +165,7 @@ def parseAndValidateSamplesheet(List raw_rows) {
     def reserved_exts = [
         '.bam', '.bai', '.cram', '.crai', '.fastq', '.fq', '.gz',
         '.idxstats', '.flagstat', '.stats', '.json', '.log', '.tsv',
-        '.txt', '.html', '.bigwig', '.bedgraph', '.lane_merged', '.picard_md'
+        '.txt', '.html', '.bigwig', '.bedgraph', '.lane_merged', '.picard_md', '.samtools_md'
     ]
     raw_rows.eachWithIndex { row, row_idx ->
         def meta        = row[0]

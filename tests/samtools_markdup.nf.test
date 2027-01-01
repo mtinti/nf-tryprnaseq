@@ -1,0 +1,184 @@
+nextflow_pipeline {
+
+    name "Test SAMTOOLS_MARKDUP per-library duplicate isolation and Picard parity"
+    script "../main.nf"
+    tag "pipeline"
+    tag "ci"
+
+    def parseMatrix = { File tsv ->
+        def lines = tsv.readLines().findAll { it.trim() }
+        def header = lines[0].split('\t')
+        def samples = header[6..-1]
+        def result = [:].withDefault { [:] }
+        lines.drop(1).each { line ->
+            def cols = line.split('\t')
+            def gid = cols[0]
+            samples.eachWithIndex { s, idx ->
+                result[s][gid] = cols[6 + idx].toDouble()
+            }
+        }
+        return result
+    }
+
+    def sumCounts = { Map geneMap ->
+        return geneMap.values().sum { it as long }
+    }
+
+    def writeLibrarySheet = { String outPath, String readsDir ->
+        def csv = new File(outPath)
+        csv.parentFile.mkdirs()
+        // Materialize two distinct SE lane files (same reads) so samplesheet duplicate-path guard passes
+        def seSrc = new File("${readsDir}/se_fwd.fastq.gz").bytes
+        def seL1  = new File(csv.parentFile, "se_lane1.fastq.gz")
+        def seL2  = new File(csv.parentFile, "se_lane2.fastq.gz")
+        seL1.bytes = seSrc
+        seL2.bytes = seSrc
+        csv.text = [
+            "sample,fastq_1,fastq_2,read_type,strandedness,md5_1,md5_2,library",
+            "SAME,${readsDir}/pe_lane1_R1.fastq.gz,${readsDir}/pe_lane1_R2.fastq.gz,paired,reverse,,,libA",
+            "SAME,${readsDir}/pe_lane2_R1.fastq.gz,${readsDir}/pe_lane2_R2.fastq.gz,paired,reverse,,,libA",
+            "DISTINCT,${readsDir}/pe_lane1_R1.fastq.gz,${readsDir}/pe_lane1_R2.fastq.gz,paired,reverse,,,libA",
+            "DISTINCT,${readsDir}/pe_lane2_R1.fastq.gz,${readsDir}/pe_lane2_R2.fastq.gz,paired,reverse,,,libB",
+            "SE_SAME,${seL1.absolutePath},,single,forward,,,seLibA",
+            "SE_SAME,${seL2.absolutePath},,single,forward,,,seLibA",
+            "SE_DISTINCT,${seL1.absolutePath},,single,forward,,,seLibA",
+            "SE_DISTINCT,${seL2.absolutePath},,single,forward,,,seLibB"
+        ].join('\n') + '\n'
+        return csv.absolutePath
+    }
+
+    test("SAMTOOLS_MARKDUP deduplicates within libraries, isolates distinct libraries, and passes MultiQC") {
+
+        setup {
+            writeLibrarySheet("$outputDir/libraries.csv", "${projectDir}/tests/testdata/reads")
+        }
+
+        when {
+            params {
+                outdir              = "$outputDir"
+                input               = "$outputDir/libraries.csv"
+                fasta               = "${projectDir}/tests/testdata/genome/genome.fa"
+                gtf                 = "${projectDir}/tests/testdata/genome/annotation.gtf"
+                gff                 = null
+                markduplicates_tool = 'samtools'
+                remove_duplicates   = true
+                skip_coverage       = true
+                skip_multiqc        = false
+            }
+        }
+
+        then {
+            assert workflow.success
+            def allC  = parseMatrix(file("$outputDir/counts/all_counts_matrix.tsv"))
+            def uniC  = parseMatrix(file("$outputDir/counts/unique_counts_matrix.tsv"))
+            def tasks = workflow.trace.tasks().collect { it.name }
+
+            def distinctJson = new groovy.json.JsonSlurper().parse(file("$outputDir/qc/markduplicates/DISTINCT.samtools_md.json"))
+            def seDistJson   = new groovy.json.JsonSlurper().parse(file("$outputDir/qc/markduplicates/SE_DISTINCT.samtools_md.json"))
+            def mqcMdTxt     = file("$outputDir/multiqc/multiqc_data/multiqc_samtools_markdup.txt").text
+
+            assertAll(
+                { assert tasks.any { it.contains('SAMTOOLS_MARKDUP') } },
+                { assert !tasks.any { it.contains('PICARD_MARKDUPLICATES') } },
+                // Paired-end: matches Picard on both shared-library and distinct-library samples
+                { assert sumCounts(allC['SAME'])     == 75L },
+                { assert sumCounts(uniC['SAME'])     == 60L },
+                { assert sumCounts(allC['DISTINCT']) == 79L },
+                { assert sumCounts(uniC['DISTINCT']) == 62L },
+                // Single-end: two identical lanes in distinct libraries retain 2x counts vs shared library
+                { assert sumCounts(allC['SE_SAME']) > 0L },
+                { assert sumCounts(allC['SE_DISTINCT']) == 2L * sumCounts(allC['SE_SAME']) },
+                { assert sumCounts(uniC['SE_DISTINCT']) == 2L * sumCounts(uniC['SE_SAME']) },
+                // Aggregated multi-library JSON stats are valid and ingested by MultiQC
+                { assert distinctJson['COMMAND'].toString().contains('aggregated across 2 libraries') },
+                { assert seDistJson['COMMAND'].toString().contains('aggregated across 2 libraries') },
+                { assert (distinctJson['READ'] as long) > 0L && (distinctJson['WRITTEN'] as long) > 0L },
+                { assert file("$outputDir/multiqc/multiqc_report.html").size() > 0 },
+                { assert file("$outputDir/pipeline_info/expected_multiqc_sources.tsv").size() > 0 },
+                {
+                    ['SAME', 'DISTINCT', 'SE_SAME', 'SE_DISTINCT'].each { s ->
+                        assert mqcMdTxt.contains(s)
+                    }
+                }
+            )
+        }
+    }
+
+    test("Picard backend produces identical counts on shared and distinct libraries") {
+
+        setup {
+            writeLibrarySheet("$outputDir/libraries_picard.csv", "${projectDir}/tests/testdata/reads")
+        }
+
+        when {
+            params {
+                outdir              = "$outputDir"
+                input               = "$outputDir/libraries_picard.csv"
+                fasta               = "${projectDir}/tests/testdata/genome/genome.fa"
+                gtf                 = "${projectDir}/tests/testdata/genome/annotation.gtf"
+                gff                 = null
+                markduplicates_tool = 'picard'
+                remove_duplicates   = true
+                skip_coverage       = true
+                skip_multiqc        = true
+            }
+        }
+
+        then {
+            assert workflow.success
+            def allC  = parseMatrix(file("$outputDir/counts/all_counts_matrix.tsv"))
+            def uniC  = parseMatrix(file("$outputDir/counts/unique_counts_matrix.tsv"))
+            def tasks = workflow.trace.tasks().collect { it.name }
+
+            assertAll(
+                { assert tasks.any { it.contains('PICARD_MARKDUPLICATES') } },
+                { assert !tasks.any { it.contains('SAMTOOLS_MARKDUP') } },
+                { assert sumCounts(allC['SAME'])     == 75L },
+                { assert sumCounts(uniC['SAME'])     == 60L },
+                { assert sumCounts(allC['DISTINCT']) == 79L },
+                { assert sumCounts(uniC['DISTINCT']) == 62L },
+                { assert sumCounts(allC['SE_DISTINCT']) == 2L * sumCounts(allC['SE_SAME']) },
+                { assert sumCounts(uniC['SE_DISTINCT']) == 2L * sumCounts(uniC['SE_SAME']) }
+            )
+        }
+    }
+
+    test("SAMTOOLS_MARKDUP respects --rg_library_mode row on blank-library multi-lane samples") {
+
+        setup {
+            def readsDir = "${projectDir}/tests/testdata/reads"
+            def csv = new File("$outputDir/row_libs.csv")
+            csv.parentFile.mkdirs()
+            csv.text = [
+                "sample,fastq_1,fastq_2,read_type,strandedness,md5_1,md5_2,library",
+                "ROW_LIBS,${readsDir}/pe_lane1_R1.fastq.gz,${readsDir}/pe_lane1_R2.fastq.gz,paired,reverse,,,",
+                "ROW_LIBS,${readsDir}/pe_lane2_R1.fastq.gz,${readsDir}/pe_lane2_R2.fastq.gz,paired,reverse,,,"
+            ].join('\n') + '\n'
+        }
+
+        when {
+            params {
+                outdir              = "$outputDir"
+                input               = "$outputDir/row_libs.csv"
+                fasta               = "${projectDir}/tests/testdata/genome/genome.fa"
+                gtf                 = "${projectDir}/tests/testdata/genome/annotation.gtf"
+                gff                 = null
+                markduplicates_tool = 'samtools'
+                rg_library_mode     = 'row'
+                remove_duplicates   = true
+                skip_coverage       = true
+                skip_multiqc        = true
+            }
+        }
+
+        then {
+            assert workflow.success
+            def allC = parseMatrix(file("$outputDir/counts/all_counts_matrix.tsv"))
+            def uniC = parseMatrix(file("$outputDir/counts/unique_counts_matrix.tsv"))
+            assertAll(
+                { assert sumCounts(allC['ROW_LIBS']) == 79L },
+                { assert sumCounts(uniC['ROW_LIBS']) == 62L }
+            )
+        }
+    }
+}

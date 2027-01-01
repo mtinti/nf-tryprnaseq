@@ -288,8 +288,8 @@
 
     <!-- Stage 3: Dedup & Index -->
     <circle cx="776" cy="376" r="13.5" fill="#0D1117" stroke="#22C55E" stroke-width="6"/>
-    <text x="776" y="333" text-anchor="middle" class="st-label">Picard MarkDup</text>
-    <text x="776" y="352" text-anchor="middle" class="st-sub">mark / opt. rm</text>
+    <text x="776" y="333" text-anchor="middle" class="st-label">MarkDuplicates</text>
+    <text x="776" y="352" text-anchor="middle" class="st-sub">samtools / Picard</text>
     <rect x="840" y="440" width="32" height="64" rx="16" fill="#0D1117" stroke="#F0F6FC" stroke-width="4.5"/>
     <circle cx="856" cy="456" r="6.5" fill="#F0F6FC"/>
     <circle cx="856" cy="488" r="6.5" fill="#F0F6FC"/>

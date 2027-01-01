@@ -31,11 +31,11 @@ process CRAM_ARCHIVE {
     """
     set -euo pipefail
 
-    # 1. Encode full BAM (mapped + unmapped reads) to CRAM + CRAI
+    # 1. Encode full BAM (mapped + unmapped reads) to CRAM + CRAI in a single pass
     samtools view -@ ${task.cpus} -C -T "${fasta}" \\
-        -o "${prefix}.cram" \\
+        --write-index \\
+        -o "${prefix}.cram##idx##${prefix}.cram.crai" \\
         bam_in/source.bam
-    samtools index -@ ${task.cpus} "${prefix}.cram"
 
     # 2. Run all 6 archive checks from myRna-seq@46a4caf (file_end, index, read_count,
     #    read_content against aligner FASTQs, reference M5/LN, and alignments checksum + 9-field diff)

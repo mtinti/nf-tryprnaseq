@@ -34,6 +34,7 @@ RESERVED_EXTS = (
     ".bedgraph",
     ".lane_merged",
     ".picard_md",
+    ".samtools_md",
 )
 
 

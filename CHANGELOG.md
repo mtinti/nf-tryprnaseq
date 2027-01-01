@@ -3,6 +3,19 @@
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## Unreleased
+
+### `Added`
+
+- `--markduplicates_tool samtools|picard` parameter (default: `samtools`; `myrnaseq_compat` remains pinned to `picard` + `bowtie2 --reorder` for bit-for-bit parity with `myRna-seq v1.0`).
+- Local `SAMTOOLS_MARKDUP` process streaming unsorted Bowtie2 lane BAM(s) through `samtools fixmate -m`, `samtools sort -u`, and `samtools markdup --json --write-index` in C using the existing pinned `htslib_samtools:1.25` container, with per-library (`@RG LB`) duplicate isolation when a sample combines multiple libraries, plus native MultiQC `Samtools markdup` reporting and cohort aggregation support.
+
+### `Changed`
+
+- Accelerated `CRAM_ARCHIVE` and `bin/cram_check.sh` via single-pass `samtools view -C --write-index`, native C `samtools import` for paired FASTQ verification, elimination of three redundant read/record scans, and CPU-bounded concurrent check execution.
+- Added inline MD5 verification and single-retry self-healing to `DOWNLOAD_FASTQ` with fast failure (non-retryable exit `42` after two complete mismatched transfers; exit `44` on HTTP 404) and direct emission of per-lane `*.md5.verified` receipts so remote downloads are not re-read by `CHECK_MD5`.
+- Enabled fast level-1 compression for intermediate trimmed FASTQs (`fastp --compression 1`) and intermediate BAMs (when `--save_bam false`), removed `--reorder` from the default modern `bowtie2_args` (retained in `myrnaseq_compat`), and scaled `dundee_slurm` CPU allocations cleanly across allocated cores while fixing config include precedence so profile overrides apply over default module settings.
+
 ## v1.1.1 - 2027-01-01
 
 This release changes documentation only. The code of the pipeline is that of v1.0.0.
