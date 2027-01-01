@@ -347,6 +347,31 @@ for bad_label, bad_row in [
     rb = subprocess.run(["bash", str(repo / "scripts/submit_nextflow_slurm_array.sh")], cwd=submit_dir, env=eb, capture_output=True, text=True)
     assert rb.returncode != 0, f"Expected rejection for {bad_label}"
 
+# 11) Verify dundee_slurm profile overlays resource/retry limits WITHOUT wiping out conf/modules.config
+#     (Nextflow replaces identical withName keys; dundee_slurm must use workflow-qualified '.*:...' selectors.)
+r_cfg = subprocess.run(
+    ["nextflow", "config", "-profile", "myrnaseq_compat,dundee_slurm", "-flat"],
+    cwd=repo,
+    capture_output=True,
+    text=True,
+)
+assert r_cfg.returncode == 0, f"nextflow config failed: {r_cfg.stderr}"
+cfg_txt = r_cfg.stdout
+for must_have in [
+    "process.'withName:FASTP|FASTP_COMPAT'.publishDir",
+    "process.'withName:FASTP|FASTP_COMPAT'.ext.args = '--compression 1'",
+    "process.'withName:SAMTOOLS_MARKDUP'.publishDir",
+    "process.'withName:SAMTOOLS_MARKDUP'.ext.args",
+    "process.'withName:CRAM_ARCHIVE'.publishDir",
+    "process.'withName:DOWNLOAD_FASTQ'.publishDir",
+    "process.'withName:.*:FASTP|.*:FASTP_COMPAT'.cpus",
+    "process.'withName:.*:SAMTOOLS_MARKDUP'.cpus",
+    "process.'withName:.*:CRAM_ARCHIVE'.cpus",
+    "process.'withName:.*:DOWNLOAD_FASTQ'.maxRetries = 3",
+    "process.'withName:.*:SRATOOLS_PREFETCH'.maxRetries = 3",
+]:
+    assert must_have in cfg_txt, f"Missing expected config entry in myrnaseq_compat,dundee_slurm: {must_have}"
+
 print("ALL SLURM WRAPPER & AGGREGATOR TESTS PASSED")
 '''
             def proc = ["python3", pyTest.toString(), "${projectDir}", harnessDir.toString()].execute()
