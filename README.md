@@ -68,6 +68,10 @@ Multiple rows sharing the same `sample` ID are aligned independently (preserving
 > `bin/verify_run_completeness.py --verify-outdir <OUTDIR> --expected-samples <S1,S2,...> [--expect-bam] [--expect-cram] [--expect-coverage] [--require-file multiqc/multiqc_report.html] [--custom-multiqc-config]`
 > *(Pass `--custom-multiqc-config` when verifying a run launched with a custom `--multiqc_config`.)*
 
+## Used For
+
+- [Meta-analysis of VSG expression in *Trypanosoma brucei*](https://vsgs-web-server.pages.dev/): 385 published RNA-seq runs from 33 publications on the control of VSG expression, counted on the reference `tb927_plus_427_v1.0`. The sample sheet and the experiment tables are in [`studies/vsg_meta_analysis/`](studies/vsg_meta_analysis/README.md).
+
 ## Reference Genome and Study Files
 
 The repository holds two folders of data next to the code:

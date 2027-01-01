@@ -3,6 +3,13 @@
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v1.1.1 - 2027-01-01
+
+This release changes documentation only. The code of the pipeline is that of v1.0.0.
+
+- The README has a section "Used For", which names the meta-analysis of VSG expression.
+- The README of `studies/vsg_meta_analysis/` gives the result of the finished run: all 770 count tables of the 385 runs equal those of myRna-seq v1.0.
+
 ## v1.1.0 - 2027-01-01
 
 This release adds the reference genome and the files of the VSG meta-analysis, so that the repository holds all that the study needs. The code of the pipeline is that of v1.0.0.
