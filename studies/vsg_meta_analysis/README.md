@@ -41,9 +41,9 @@ joins the count tables of the tasks. That document also gives the memory and the
 The run used commit `6bc3f1d` of the pipeline. Releases 1.0.0 and 1.1.0 differ from that commit in the version number, the
 name of the pipeline, the documentation and the files of this folder and of the reference folder.
 
-**What we checked.** On 1 January 2027, 383 of the 385 runs had finished, and the last two were still running. For each
-finished run we compared the two count tables, of all reads and of unique reads, with those of myRna-seq v1.0. All 766
-tables are equal at all 8,963 features.
+**What we checked.** All 385 runs finished on 1 January 2027. For each run we compared the two count tables, of all
+reads and of unique reads, with those of myRna-seq v1.0. All 770 tables are equal at all 8,963 features. The figures
+and tables of the [web site of the meta-analysis](https://vsgs-web-server.pages.dev/) rest on these counts.
 
 The sample sheet has one line for each run, and the name of a sample is its run accession.
 
