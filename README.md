@@ -2,7 +2,7 @@
 
 [![Run nf-test](https://github.com/mtinti/nf-tryprnaseq/actions/workflows/nf-test.yml/badge.svg)](https://github.com/mtinti/nf-tryprnaseq/actions/workflows/nf-test.yml)
 [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25864158.svg)](https://doi.org/10.5281/zenodo.25864158)
-[![Latest release](https://img.shields.io/github/v/release/mtinti/nf-tryprnaseq?label=release)](https://github.com/mtinti/nf-tryprnaseq/releases/latest)
+[![Latest release](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fapi.github.com%2Frepos%2Fmtinti%2Fnf-tryprnaseq%2Freleases%2Flatest&query=%24.tag_name&label=release&color=blue)](https://github.com/mtinti/nf-tryprnaseq/releases/latest)
 [![Licence: MIT](https://img.shields.io/github/license/mtinti/nf-tryprnaseq)](LICENSE)
 
 [![Nextflow](https://img.shields.io/badge/nextflow-%E2%89%A525.04.0-0DC09D?logo=nextflow&logoColor=white)](https://www.nextflow.io/)
