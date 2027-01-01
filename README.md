@@ -2,6 +2,12 @@
 
 [![Run nf-test](https://github.com/mtinti/nf-tryprnaseq/actions/workflows/nf-test.yml/badge.svg)](https://github.com/mtinti/nf-tryprnaseq/actions/workflows/nf-test.yml)
 [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25864158.svg)](https://doi.org/10.5281/zenodo.25864158)
+[![Latest release](https://img.shields.io/github/v/release/mtinti/nf-tryprnaseq?label=release)](https://github.com/mtinti/nf-tryprnaseq/releases/latest)
+[![Licence: MIT](https://img.shields.io/github/license/mtinti/nf-tryprnaseq)](LICENSE)
+
+[![Nextflow](https://img.shields.io/badge/nextflow-%E2%89%A525.04.0-0DC09D?logo=nextflow&logoColor=white)](https://www.nextflow.io/)
+[![run with docker](https://img.shields.io/badge/run%20with-docker-0db7ed?labelColor=000000&logo=docker)](https://www.docker.com/)
+[![run with singularity](https://img.shields.io/badge/run%20with-singularity-1d355c?labelColor=000000)](https://sylabs.io/docs/)
 
 ## Introduction
 

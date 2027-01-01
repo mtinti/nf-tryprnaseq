@@ -6,6 +6,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## Unreleased
 
 - The README and `CITATION.cff` name the Zenodo DOI of the pipeline.
+- The README shows badges for the latest release, the licence, the Nextflow version, Docker and Singularity.
 
 ## v1.0.0 - 2027-01-01
 
