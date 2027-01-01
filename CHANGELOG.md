@@ -3,6 +3,10 @@
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## Unreleased
+
+- The README and `CITATION.cff` name the Zenodo DOI of the pipeline.
+
 ## v1.0.0 - 2027-01-01
 
 First release of mtinti/nf-tryprnaseq. The pipeline aligns and counts RNA-seq reads from kinetoplastids and other organisms with intronless genomes. It uses Nextflow DSL2 and [nf-core](https://nf-co.re/) modules, and it started from the nf-core template 3.3.2.

@@ -1,6 +1,7 @@
 # mtinti/nf-tryprnaseq
 
 [![Run nf-test](https://github.com/mtinti/nf-tryprnaseq/actions/workflows/nf-test.yml/badge.svg)](https://github.com/mtinti/nf-tryprnaseq/actions/workflows/nf-test.yml)
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25864158.svg)](https://doi.org/10.5281/zenodo.25864158)
 
 ## Introduction
 
@@ -64,6 +65,8 @@ Multiple rows sharing the same `sample` ID are aligned independently (preserving
 ## Credits & Citations
 
 `mtinti/nf-tryprnaseq` was developed by Michele Tinti (University of Dundee) using the [nf-core](https://nf-co.re) framework and community modules under the MIT license.
+
+To cite the pipeline, use the DOI [10.5281/zenodo.25864158](https://doi.org/10.5281/zenodo.25864158). It always points to the latest release on Zenodo, and each release has a DOI of its own there.
 
 > **The nf-core framework for community-curated bioinformatics pipelines.**
 > Philip Ewels, Alexander Peltzer, Sven Fillinger, Harshil Patel, Johannes Alneberg, Andreas Wilm, Maxime Ulysse Garcia, Paolo Di Tommaso & Sven Nahnsen.

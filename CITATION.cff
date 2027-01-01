@@ -12,6 +12,13 @@ date-released: 2027-01-01
 license: MIT
 repository-code: "https://github.com/mtinti/nf-tryprnaseq"
 url: "https://github.com/mtinti/nf-tryprnaseq"
+identifiers:
+  - type: doi
+    value: 10.5281/zenodo.25864158
+    description: "All releases of the pipeline. This DOI points to the latest one."
+  - type: doi
+    value: 10.5281/zenodo.25864159
+    description: "Release 1.0.0."
 keywords:
   - RNA-seq
   - Nextflow
