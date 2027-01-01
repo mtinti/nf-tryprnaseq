@@ -74,6 +74,8 @@ Multiple rows sharing the same `sample` ID are aligned independently (preserving
 
 To cite the pipeline, use the DOI [10.5281/zenodo.25864158](https://doi.org/10.5281/zenodo.25864158). It always points to the latest release on Zenodo, and each release has a DOI of its own there.
 
+This pipeline was developed with the help of AI coding assistants. OpenAI Codex and Google Antigravity wrote and reviewed much of the code under the direction of the author, and Claude prepared the release. The author reviewed the design and the results and is responsible for the pipeline.
+
 > **The nf-core framework for community-curated bioinformatics pipelines.**
 > Philip Ewels, Alexander Peltzer, Sven Fillinger, Harshil Patel, Johannes Alneberg, Andreas Wilm, Maxime Ulysse Garcia, Paolo Di Tommaso & Sven Nahnsen.
 > _Nat Biotechnol._ 2020 Feb 13. doi: [10.1038/s41587-020-0439-x](https://dx.doi.org/10.1038/s41587-020-0439-x).
