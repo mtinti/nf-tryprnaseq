@@ -1,6 +1,6 @@
 process DOWNLOAD_FASTQ {
     tag "$meta.id"
-    label 'process_low'
+    label 'process_single'
 
     conda "conda-forge::curl=8.11.1"
     container "${ workflow.containerEngine in ['singularity', 'apptainer'] && !task.ext.singularity_pull_docker_container ?
@@ -117,17 +117,8 @@ process DOWNLOAD_FASTQ {
         """
         set -euo pipefail
         ${dl_fn}
-        download_one "${u1}" "${prefix}_R1.fastq.gz" "${md5_1}" &
-        pid1=\$!
-        download_one "${u2}" "${prefix}_R2.fastq.gz" "${md5_2}" &
-        pid2=\$!
-        rc1=0; rc2=0
-        wait "\$pid1" || rc1=\$?
-        wait "\$pid2" || rc2=\$?
-        if [ "\$rc1" -ne 0 ] || [ "\$rc2" -ne 0 ]; then
-            echo "ERROR: Paired FASTQ download failed (R1 rc=\$rc1, R2 rc=\$rc2)" >&2
-            exit 1
-        fi
+        download_one "${u1}" "${prefix}_R1.fastq.gz" "${md5_1}"
+        download_one "${u2}" "${prefix}_R2.fastq.gz" "${md5_2}"
         """
     }
 
