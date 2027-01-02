@@ -7,8 +7,11 @@
 #                 -l single|paired|nanopore -1 reads.fastq.gz [-1 more.fastq.gz ...] \
 #                 [-2 reads_2.fastq.gz ...] -o report.tsv [-m run.cram.md5]
 #                 [-s run_reference.tsv] [-b checked_bam.md5]
-#                 [-n cram_samples.txt -i <sample> [-i <sample> ...]] [-t threads]
+#                 [-n cram_samples.txt -i <sample> [-i <sample> ...]] [-t threads] [-I]
 #
+# -I   assume the input BAM is read-only / immutable during archival (e.g. a completed upstream
+#      Nextflow task output); skips redundant before/after full-BAM MD5 re-reads while retaining
+#      before/after CRAM & CRAI MD5 verification and all six archive checks. Only use on immutable BAMs.
 # -r   the reference that the CRAM was written against. Give the option a second time for
 #      another copy of the reference that must hold the same sequences.
 # -1   the FASTQ files that the aligner read: after fastp for single and paired samples,

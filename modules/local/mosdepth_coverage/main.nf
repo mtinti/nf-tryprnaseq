@@ -1,9 +1,12 @@
 // Fast multi-threaded C/Nim coverage track generator using the pinned nf-core
-// htslib_mosdepth_gzip container. Runs mosdepth for both all-reads (MAPQ >= 0)
-// and uniquely-mapped reads (MAPQ >= unique_mapq) concurrently, scales both tracks
-// on the same sample-level normalization denominator (so unique <= all everywhere),
-// merges consecutive equal-value bins (including 0 runs so basesCovered == genome
-// length), and emits compact bedGraph tracks ready for UCSC bedGraphToBigWig.
+// htslib_mosdepth_gzip container. Runs exact CIGAR-aware mosdepth (skipping N splice
+// gaps, D deletions, and double-counted overlapping mates) for both all-reads
+// (MAPQ >= 0) and uniquely-mapped reads (MAPQ >= unique_mapq) concurrently.
+// Uses MOSDEPTH_PRECISION=8 and exact total aligned bases from mosdepth.summary.txt
+// so both tracks share an exact, bin-size-independent sample-level denominator
+// (unique <= all everywhere) without rounding away sparse/coarse-bin signal.
+// Flag policy (-F 1028 when ignore_duplicates else -F 4) includes secondary alignments
+// (matching deepTools bamCoverage) while filtering only 0x400-marked duplicates.
 process MOSDEPTH_COVERAGE {
     tag "$meta.id"
     label 'process_low'
@@ -14,9 +17,8 @@ process MOSDEPTH_COVERAGE {
         'community.wave.seqera.io/library/htslib_mosdepth_gzip:4108dd38be84e40a' }"
 
     input:
-    tuple val(meta), path(bam), path(bai)
+    tuple val(meta), path(bam), path(bai), val(unique_mapq)
     path(fasta_fai)
-    val(unique_mapq)
     val(bin_size)
     val(normalize)
     val(ignore_duplicates)
@@ -43,12 +45,14 @@ process MOSDEPTH_COVERAGE {
         exit 1
     fi
 
-    # Run all-reads and MAPQ-filtered mosdepth passes concurrently; damaged/corrupt BAMs fail loudly.
+    # Preserve 8 decimal places in regional means so sparse/coarse bins never round to 0.00.
+    export MOSDEPTH_PRECISION=8
+
+    # Run all-reads and MAPQ-filtered exact CIGAR mosdepth passes concurrently; corrupt BAMs fail loudly.
     mosdepth \\
         --threads ${t_each} \\
         --by ${bin_size} \\
         --no-per-base \\
-        --fast-mode \\
         -Q 0 \\
         -F ${exclude_flag} \\
         all_cov "${bam}" &
@@ -58,7 +62,6 @@ process MOSDEPTH_COVERAGE {
         --threads ${t_each} \\
         --by ${bin_size} \\
         --no-per-base \\
-        --fast-mode \\
         -Q ${unique_mapq} \\
         -F ${exclude_flag} \\
         uniq_cov "${bam}" &
@@ -67,28 +70,22 @@ process MOSDEPTH_COVERAGE {
     wait "\$pid_all"
     wait "\$pid_uniq"
 
-    # Compute sample-level scale factor from all_cov so all and unique share the exact same scale (unique <= all).
-    scale=\$(gzip -dc all_cov.regions.bed.gz | awk -F'\\t' -v mode="${norm_mode}" -v bsz="${bin_size}" '
-        {
-            d = \$4 + 0.0
-            if (d > 0) {
-                sum_bases += d * ((\$3 + 0) - (\$2 + 0))
-                sum_depth += d
-            }
-        }
-        END {
-            if (mode == "None") {
-                printf "%.12g\\n", 1.0
-            } else if (mode == "BPM") {
-                printf "%.12g\\n", (sum_depth > 0 ? 1e6 / sum_depth : 0.0)
-            } else if (mode == "CPM") {
-                printf "%.12g\\n", (sum_bases > 0 ? (bsz * 1e6) / sum_bases : 0.0)
-            } else {
-                # RPKM: exact per-base dimensional RPKM = depth * 1e9 / total_aligned_bases
-                printf "%.12g\\n", (sum_bases > 0 ? 1e9 / sum_bases : 0.0)
-            }
-        }
-    ')
+    # Compute exact sample-level scale factor from all_cov so all and unique share the exact same scale (unique <= all).
+    # RPKM and CPM read exact integer aligned bases from mosdepth.summary.txt (truly bin-size-independent).
+    total_bases=\$(awk -F'\\t' '\$1 == "total" { printf "%.15g\\n", \$3 + 0; found=1; exit } END { if (!found) print "0" }' all_cov.mosdepth.summary.txt)
+    if [ "${norm_mode}" = "None" ]; then
+        scale="1"
+    elif [ "${norm_mode}" = "BPM" ]; then
+        scale=\$(gzip -dc all_cov.regions.bed.gz | awk -F'\\t' '
+            { d = \$4 + 0.0; if (d > 0) sum_depth += d }
+            END { printf "%.15g\\n", (sum_depth > 0 ? 1e6 / sum_depth : 0.0) }
+        ')
+    elif [ "${norm_mode}" = "CPM" ]; then
+        scale=\$(awk -v tb="\$total_bases" -v bsz="${bin_size}" 'BEGIN { printf "%.15g\\n", (tb > 0 ? (bsz * 1e6) / tb : 0.0) }')
+    else
+        # RPKM: exact per-base dimensional RPKM = depth * 1e9 / total_aligned_bases
+        scale=\$(awk -v tb="\$total_bases" 'BEGIN { printf "%.15g\\n", (tb > 0 ? 1e9 / tb : 0.0) }')
+    fi
 
     bed_to_bedgraph() {
         local in_gz="\$1"
@@ -110,7 +107,7 @@ process MOSDEPTH_COVERAGE {
             }
             function fmt(v,    s) {
                 if (v <= 0) return "0"
-                s = sprintf("%.6f", v)
+                s = sprintf("%.8f", v)
                 sub(/0+\$/, "", s)
                 sub(/\\.\$/, "", s)
                 return (s == "" || s == "-0") ? "0" : s

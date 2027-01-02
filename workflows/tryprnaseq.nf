@@ -163,42 +163,31 @@ workflow TRYPRNASEQ {
             [ meta, sorted_reads ]
         }
 
-    // Remote reads with expected MD5 are verified inline inside DOWNLOAD_FASTQ and emit
-    // the same per-lane *.md5.verified receipt (published to qc/md5) without re-reading the file.
-    // Local reads with expected MD5 go through CHECK_MD5 and join through the same receipt gate.
+    // DOWNLOAD_FASTQ verifies remote transfers inline (self-healing once on corrupt downloads),
+    // while CHECK_MD5 serves as the single authoritative verification gate & receipt publisher
+    // for all checksummed reads (local and remote) so cached downloads modified on -resume
+    // are always re-validated before trimming.
     ch_input_branched.local
+        .mix(ch_downloaded_reads)
         .branch { meta, reads ->
             has_md5 : meta.md5_1 || meta.md5_2
             no_md5  : true
         }
-        .set { ch_local_branched }
+        .set { ch_md5_branched }
 
     CHECK_MD5 (
-        ch_local_branched.has_md5.map { meta, reads ->
+        ch_md5_branched.has_md5.map { meta, reads ->
             def md5s = meta.single_end ? [ meta.md5_1 ?: '' ] : [ meta.md5_1 ?: '', meta.md5_2 ?: '' ]
             [ meta, reads, md5s ]
         }
     )
 
-    ch_downloaded_reads
-        .branch { meta, reads ->
-            has_md5 : meta.md5_1 || meta.md5_2
-            no_md5  : true
-        }
-        .set { ch_downloaded_branched }
-
-    ch_verified_local = ch_local_branched.has_md5
-        .join(CHECK_MD5.out.verified, failOnDuplicate: true)
+    ch_verified_reads = ch_md5_branched.has_md5
+        .join(CHECK_MD5.out.verified, failOnDuplicate: true, failOnMismatch: true)
         .map { meta, reads, _verified -> [ meta, reads ] }
 
-    ch_verified_remote = ch_downloaded_branched.has_md5
-        .join(DOWNLOAD_FASTQ.out.md5_verified, failOnDuplicate: true)
-        .map { meta, reads, _verified -> [ meta, reads ] }
-
-    ch_reads = ch_verified_local
-        .mix(ch_local_branched.no_md5)
-        .mix(ch_verified_remote)
-        .mix(ch_downloaded_branched.no_md5)
+    ch_reads = ch_verified_reads
+        .mix(ch_md5_branched.no_md5)
         .mix(ch_sra_reads)
 
     //
@@ -495,17 +484,15 @@ workflow TRYPRNASEQ {
     ch_bw_uniq_files = Channel.value([])
     if (!params.skip_coverage) {
         if (params.coverage_tool == 'mosdepth') {
-            ch_mosdepth_in = ch_bam_bai.multiMap { meta, bam, bai ->
+            ch_mosdepth_in = ch_bam_bai.map { meta, bam, bai ->
                 def uniq_mapq = (meta.read_type == 'nanopore' && params.min_mapping_quality_nanopore != null)
                     ? params.min_mapping_quality_nanopore
                     : params.min_mapping_quality
-                bam_bai  : tuple(meta, bam, bai)
-                uniq_mapq: uniq_mapq
+                tuple(meta, bam, bai, uniq_mapq)
             }
             MOSDEPTH_COVERAGE (
-                ch_mosdepth_in.bam_bai,
+                ch_mosdepth_in,
                 ch_fai_only,
-                ch_mosdepth_in.uniq_mapq,
                 params.coverage_bin_size,
                 params.coverage_normalize,
                 params.coverage_ignore_duplicates

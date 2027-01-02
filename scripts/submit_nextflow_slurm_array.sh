@@ -173,13 +173,60 @@ python3 "$PIPELINE_DIR/bin/cohort_utils.py" fingerprint \
     --pipeline-dir "$PIPELINE_DIR" \
     --out "$FP_JSON"
 
-# Acquire atomic per-sample lock (POSIX mkdir works identically on macOS, Linux, and GPFS)
+# Acquire atomic per-sample lock (POSIX mkdir works identically on macOS, Linux, and GPFS).
+# If a prior Slurm job was hard-killed (SIGKILL) leaving a stale lock behind, reclaim it
+# atomically ONLY when owner metadata exists, squeue succeeds cleanly for the same user,
+# and the owning Slurm job/task is confirmed absent from the active queue.
 LOCK_TARGET="${LOCKS_DIR}/${SAMPLE}.lock"
-if ! mkdir "$LOCK_TARGET" 2>/dev/null; then
-    fail "Another active job holds lock for sample '${SAMPLE}' (${LOCK_TARGET}); refusing concurrent overwrite."
+CUR_USER="${USER:-$(id -un)}"
+acquire_lock() {
+    mkdir "$LOCK_TARGET" 2>/dev/null
+}
+if ! acquire_lock; then
+    reclaimed=0
+    if [[ ! -s "$LOCK_TARGET/owner" ]]; then
+        sleep 1
+    fi
+    if [[ -s "$LOCK_TARGET/owner" ]] && command -v squeue >/dev/null 2>&1; then
+        owner_job="$(awk '{for(i=1;i<=NF;i++) if($i ~ /^job=/){sub(/^job=/,"",$i); print $i; exit}}' "$LOCK_TARGET/owner" || true)"
+        owner_task="$(awk '{for(i=1;i<=NF;i++) if($i ~ /^task=/){sub(/^task=/,"",$i); print $i; exit}}' "$LOCK_TARGET/owner" || true)"
+        owner_sid="$(awk '{for(i=1;i<=NF;i++) if($i ~ /^slurm_job_id=/){sub(/^slurm_job_id=/,"",$i); print $i; exit}}' "$LOCK_TARGET/owner" || true)"
+        owner_user="$(awk '{for(i=1;i<=NF;i++) if($i ~ /^user=/){sub(/^user=/,"",$i); print $i; exit}}' "$LOCK_TARGET/owner" || true)"
+        if [[ "$owner_job" =~ ^[0-9]+$ && ( -z "$owner_user" || "$owner_user" == "$CUR_USER" ) ]]; then
+            set +e
+            active_jobs="$(squeue -h -u "$CUR_USER" -o '%i %A_%K %F_%K' 2>/dev/null)"
+            sq_rc=$?
+            set -e
+            if [[ "$sq_rc" -eq 0 ]]; then
+                active_tokens="$(printf '%s\n' "$active_jobs" | tr -s '[:space:]' '\n')"
+                still_alive=0
+                if [[ -n "$owner_sid" ]] && printf '%s\n' "$active_tokens" | grep -Fxq "$owner_sid"; then
+                    still_alive=1
+                fi
+                if [[ -n "$owner_task" ]] && printf '%s\n' "$active_tokens" | grep -Fxq "${owner_job}_${owner_task}"; then
+                    still_alive=1
+                fi
+                if [[ "$still_alive" -eq 0 ]]; then
+                    stale_tmp="${LOCK_TARGET}.stale.${SLURM_JOB_ID}"
+                    if mv "$LOCK_TARGET" "$stale_tmp" 2>/dev/null; then
+                        rm -rf "$stale_tmp" || true
+                        echo "WARNING: Reclaimed stale lock for sample '${SAMPLE}' from ended Slurm job ${owner_job}_${owner_task}." >&2
+                        if acquire_lock; then
+                            reclaimed=1
+                        fi
+                    fi
+                fi
+            fi
+        fi
+    fi
+    if [[ "$reclaimed" -ne 1 ]]; then
+        fail "Another active job holds lock for sample '${SAMPLE}' (${LOCK_TARGET}); refusing concurrent overwrite."
+    fi
 fi
 LOCK_DIR_HELD="$LOCK_TARGET"
-printf 'job=%s task=%s node=%s start=%s\n' "$ARRAY_JOB" "$SLURM_ARRAY_TASK_ID" "$(hostname)" "$(iso_now)" > "$LOCK_TARGET/owner"
+printf 'job=%s task=%s slurm_job_id=%s user=%s node=%s start=%s\n' \
+    "$ARRAY_JOB" "$SLURM_ARRAY_TASK_ID" "$SLURM_JOB_ID" "$CUR_USER" "$(hostname)" "$(iso_now)" > "$LOCK_TARGET/.owner.tmp"
+mv -f "$LOCK_TARGET/.owner.tmp" "$LOCK_TARGET/owner"
 
 # Check existing marker & published integrity under lock
 if [[ "$FORCE_RERUN" != "1" ]]; then

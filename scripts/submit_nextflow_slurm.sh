@@ -124,7 +124,7 @@ trap on_signal TERM INT
 # Validate samplesheet up front and build typed params.json (compatible with Nextflow 25.04 and 26.04+)
 EXPECTED_SAMPLES="$(python3 "$PIPELINE_DIR/bin/cohort_utils.py" expected-samples --samplesheet "$INPUT")"
 
-# In multi-sample single-node jobs, reserve 2 CPUs for overlapping DOWNLOAD_FASTQ/FASTP
+# In multi-sample single-node jobs, reserve 2 CPUs for overlapping DOWNLOAD_FASTQ
 # so alignment does not monopolize every local executor slot while other samples fetch reads.
 N_SAMPLES="$(printf '%s' "$EXPECTED_SAMPLES" | awk -F',' '{print NF}')"
 ALLOC_CPUS="${SLURM_CPUS_PER_TASK:-16}"

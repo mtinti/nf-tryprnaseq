@@ -158,7 +158,7 @@
                     "type": "string",
                     "default": "mosdepth",
                     "enum": ["mosdepth", "deeptools"],
-                    "description": "BigWig coverage track backend: fast multi-threaded C/Nim 'mosdepth' + UCSC bedGraphToBigWig (default; scales both all and unique tracks on the sample all-reads denominator so unique <= all everywhere) or legacy Python 'deeptools' bamCoverage (used by myrnaseq_compat for byte-identical myRna-seq BigWigs)."
+                    "description": "BigWig coverage track backend: exact CIGAR aligned-base C/Nim 'mosdepth' + UCSC bedGraphToBigWig (default; scales all and unique tracks on the sample all-reads aligned-base denominator so unique <= all everywhere — values are ~7-8x lower than deepTools read-count RPKM and not directly comparable on the same axis) or legacy Python 'deeptools' bamCoverage (used by myrnaseq_compat for byte-identical myRna-seq BigWigs)."
                 },
                 "coverage_ignore_duplicates": {
                     "type": "boolean",
