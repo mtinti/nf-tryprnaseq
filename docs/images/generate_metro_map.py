@@ -410,16 +410,16 @@ def build_svg(theme_name: str) -> str:
     {interchange(656, 456, 488,        "samtools merge",  "multi-lane",           "above", dx=12)}
 
     <!-- Stage 3: Dedup & Index -->
-    {station(776, 376, c["illumina"],  "MarkDuplicates",  "samtools / Picard",    "above")}
-    {interchange(856, 456, 488,        "samtools index",  "BAM + BAI",            "below", dx=-22)}
+    {station(776, 376, c["illumina"],  "MarkDuplicates",  "samtools pipe / Picard", "above")}
+    {interchange(856, 456, 488,        "samtools index",  "BAM + BAI",              "below", dx=-22)}
 
     <!-- Stage 4: Parallel Quantification, Coverage, QC & Archival -->
     {station(990,  240, c["quant"],    "featureCounts (all)",    "-M -O / -L --primary", "above", dx=10)}
     {station(1150, 240, c["quant"],    "Matrix + TPM",           "counts/TPM/RPKM",      "above")}
-    {station(1020, 342, c["quant"],    "featureCounts (unique)", "-Q MAPQ (10 / 60)",    "below", dx=14)}
+    {station(1020, 342, c["quant"],    "featureCounts (unique)", "-Q MAPQ (2 / 60)",     "below", dx=14)}
 
-    {station(1046, 456, c["quant"],    "bamCoverage (all)",      "RPKM / CPM bigWig",    "below")}
-    {station(1046, 574, c["quant"],    "bamCoverage (unique)",   "--minMappingQuality",  "below")}
+    {station(1046, 456, c["quant"],    "Coverage (all)",         "mosdepth / deepTools", "below")}
+    {station(1046, 574, c["quant"],    "Coverage (unique)",      "-Q MAPQ -> bigWig",    "below")}
 
     {station(992,  684, c["qc"],       "PUBLISH_BAM",            "opt. --save_bam",      "below", dx=6)}
     {station(1142, 684, c["qc"],       "CRAM_ARCHIVE",           "6-check CRAM",         "below")}

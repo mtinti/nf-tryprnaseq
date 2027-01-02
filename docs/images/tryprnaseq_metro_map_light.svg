@@ -289,7 +289,7 @@
     <!-- Stage 3: Dedup & Index -->
     <circle cx="776" cy="376" r="13.5" fill="#FFFFFF" stroke="#16A34A" stroke-width="6"/>
     <text x="776" y="333" text-anchor="middle" class="st-label">MarkDuplicates</text>
-    <text x="776" y="352" text-anchor="middle" class="st-sub">samtools / Picard</text>
+    <text x="776" y="352" text-anchor="middle" class="st-sub">samtools pipe / Picard</text>
     <rect x="840" y="440" width="32" height="64" rx="16" fill="#FFFFFF" stroke="#0F172A" stroke-width="4.5"/>
     <circle cx="856" cy="456" r="6.5" fill="#0F172A"/>
     <circle cx="856" cy="488" r="6.5" fill="#0F172A"/>
@@ -305,14 +305,14 @@
     <text x="1150" y="216" text-anchor="middle" class="st-sub">counts/TPM/RPKM</text>
     <circle cx="1020" cy="342" r="13.5" fill="#FFFFFF" stroke="#E11D48" stroke-width="6"/>
     <text x="1034" y="378" text-anchor="middle" class="st-label">featureCounts (unique)</text>
-    <text x="1034" y="397" text-anchor="middle" class="st-sub">-Q MAPQ (10 / 60)</text>
+    <text x="1034" y="397" text-anchor="middle" class="st-sub">-Q MAPQ (2 / 60)</text>
 
     <circle cx="1046" cy="456" r="13.5" fill="#FFFFFF" stroke="#E11D48" stroke-width="6"/>
-    <text x="1046" y="492" text-anchor="middle" class="st-label">bamCoverage (all)</text>
-    <text x="1046" y="511" text-anchor="middle" class="st-sub">RPKM / CPM bigWig</text>
+    <text x="1046" y="492" text-anchor="middle" class="st-label">Coverage (all)</text>
+    <text x="1046" y="511" text-anchor="middle" class="st-sub">mosdepth / deepTools</text>
     <circle cx="1046" cy="574" r="13.5" fill="#FFFFFF" stroke="#E11D48" stroke-width="6"/>
-    <text x="1046" y="610" text-anchor="middle" class="st-label">bamCoverage (unique)</text>
-    <text x="1046" y="629" text-anchor="middle" class="st-sub">--minMappingQuality</text>
+    <text x="1046" y="610" text-anchor="middle" class="st-label">Coverage (unique)</text>
+    <text x="1046" y="629" text-anchor="middle" class="st-sub">-Q MAPQ -&gt; bigWig</text>
 
     <circle cx="992" cy="684" r="13.5" fill="#FFFFFF" stroke="#0891B2" stroke-width="6"/>
     <text x="998" y="720" text-anchor="middle" class="st-label">PUBLISH_BAM</text>
