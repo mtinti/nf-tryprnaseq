@@ -94,7 +94,7 @@
                     "type": "string",
                     "default": "bowtie2",
                     "enum": ["bowtie2", "star"],
-                    "description": "Short-read (Illumina) genomic aligner: 'bowtie2' (default; used by myrnaseq_compat) or optional, experimental intronless 'star' (measured ~2x-11x faster alignment at 32 cores across diploid Tb427v12 samples; do not mix Bowtie2 and STAR runs in one cohort; see studies/star_vs_bowtie2/README.md)."
+                    "description": "Short-read (Illumina) genomic aligner: 'bowtie2' (default; used by myrnaseq_compat) or optional, experimental intronless 'star' (on 32-core compressed diploid Tb427v12 tests: ~0.9x on small SE, 4.0x-9.2x faster alignment [2.4x-4.9x align-to-counts] on same-script PE, and ~14.6x-16.2x [~7.0x align-to-counts] on 124M PE; do not mix Bowtie2 and STAR runs in one cohort; see studies/star_vs_bowtie2/README.md)."
                 },
                 "fastp_detect_adapter_for_pe": {
                     "type": "boolean",
