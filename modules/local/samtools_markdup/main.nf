@@ -32,21 +32,21 @@ process SAMTOOLS_MARKDUP {
     def bam_list   = (bams instanceof List) ? bams : [ bams ]
     def bam_quoted = bam_list.collect { "'${it}'" }.join(' ')
     def is_se      = meta.single_end ? true : false
-    // Partition extra samtools threads (-@ N means N extra threads beyond 1 main thread)
-    // across concurrent pipe stages so total active threads stay within task.cpus.
+    // Barrier-aware thread partitioning across the samtools sort barrier:
+    // Phase A (input -> sort): fixmate + sort run concurrently while markdup waits for EOF (0% CPU).
+    // Phase B (sort merge -> markdup): fixmate has exited (0% CPU) while sort drains into markdup.
+    // Partitioning per phase keeps active threads <= task.cpus without leaving cores idle.
     def total_cpus = Math.max(1, task.cpus as int)
     def t_fm       = 0
     def t_sort     = 0
     def t_md       = 0
     if (is_se) {
-        def extra = Math.max(0, total_cpus - 2)
-        t_sort    = Math.max(0, (extra * 0.55).intValue())
-        t_md      = Math.max(0, extra - t_sort)
+        t_sort = Math.max(0, total_cpus - 2)
+        t_md   = Math.max(0, total_cpus - 3)
     } else {
-        def extra = Math.max(0, total_cpus - 3)
-        t_fm      = Math.min(3, (extra * 0.20).intValue())
-        t_sort    = Math.max(0, ((extra - t_fm) * 0.55).intValue())
-        t_md      = Math.max(0, extra - t_fm - t_sort)
+        t_fm   = Math.min(4, Math.max(0, ((total_cpus - 2) * 0.25).intValue()))
+        t_sort = Math.max(0, total_cpus - t_fm - 2)
+        t_md   = Math.max(0, total_cpus - 4)
     }
     def t_merge    = Math.max(0, total_cpus - 1)
     // Allocate up to 45% of task memory across all active samtools sort threads (t_sort + 1)

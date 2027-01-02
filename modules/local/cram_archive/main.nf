@@ -49,6 +49,7 @@ process CRAM_ARCHIVE {
         -o "${prefix}.cram_check.tsv" \\
         -m "${prefix}.cram.md5" \\
         -s "${prefix}.cram_reference.tsv" \\
+        -I \\
         -t ${task.cpus}
     """
 

@@ -3,6 +3,19 @@
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## Unreleased
+
+### `Added`
+
+- `--coverage_tool mosdepth|deeptools` parameter (default: `mosdepth`; `myrnaseq_compat` remains pinned to `deeptools` for byte-identical BigWig parity with `myRna-seq v1.0`).
+- Local `MOSDEPTH_COVERAGE` + `UCSC_BEDGRAPHTOBIGWIG` modules using pinned nf-core containers (`htslib_mosdepth_gzip:4108dd38be84e40a` and `ucsc-bedgraphtobigwig:482--2d280d39bedffa30`) to generate `LC_ALL=C`-sorted, normalized all/unique BigWig tracks concurrently in C/Nim using bin-size-independent base-level normalization on a shared sample-level denominator (`unique <= all` everywhere), with valid all-zero BigWigs for empty/unmapped samples and fast fail on `RPGC` with `mosdepth`.
+
+### `Changed`
+
+- Accelerated `CRAM_ARCHIVE` and `bin/cram_check.sh` via `--keep-tag Zz` + CRAM `required_fields=511` (`0x1ff`) in 9-field order verification (`~2.5x` faster with bit-identical MD5), 6-worker single-wave concurrency on `>= 12` threads, and `-I` immutable-BAM mode in `CRAM_ARCHIVE` (skipping redundant full-BAM MD5 re-reads while keeping CRAM/CRAI before/after digests).
+- Upgraded `SAMTOOLS_MARKDUP` to barrier-aware thread partitioning across the `samtools sort` pipeline barrier so `fixmate`/`sort` (Phase A) and `sort`/`markdup` (Phase B) saturate allocated CPUs cleanly, and added multi-threaded `samtools view -@` prechecking to `BAMCOVERAGE_SAFE`.
+- Updated `conf/dundee_slurm.config` and `scripts/submit_nextflow_slurm.sh` to scale `BOWTIE2_ALIGN`/`MINIMAP2_ALIGN` up to 48 cores, `SAMTOOLS_MARKDUP` up to 24 cores, and `CRAM_ARCHIVE` up to 18 cores, while automatically reserving 2 IO CPUs (`TRYPRNASEQ_RESERVE_IO_CPUS=2`) in multi-sample single-node Slurm jobs so queued `DOWNLOAD_FASTQ` tasks overlap alignment.
+
 ## v1.2.0 - 2027-01-01
 
 Performance release introducing streamed C-based duplicate marking (`samtools markdup`), faster CRAM archival and verification, inline download MD5 self-healing, fast intermediate compression, and uncapped `dundee_slurm` thread scaling. On a 72.2M paired-end read benchmark (`ERR15084297`, 32 cores), compute time dropped `1.88x` under `myrnaseq_compat` (0/8,963 feature count differences and byte-identical BigWigs) and `2.68x` under default `--markduplicates_tool samtools` (0/8,963 feature count differences).

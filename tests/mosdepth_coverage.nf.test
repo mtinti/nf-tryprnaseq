@@ -1,0 +1,229 @@
+nextflow_pipeline {
+
+    name "Test MOSDEPTH_COVERAGE + UCSC_BEDGRAPHTOBIGWIG fast coverage backend"
+    script "../main.nf"
+    tag "pipeline"
+    tag "ci"
+
+    def readBigWigSummary = { File bw ->
+        def raf = new java.io.RandomAccessFile(bw, 'r')
+        try {
+            def hdr = new byte[64]
+            raf.readFully(hdr)
+            def bb = java.nio.ByteBuffer.wrap(hdr).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+            assert bb.getInt(0) == (int) 0x888FFC26
+            long chromTreeOffset    = bb.getLong(8)
+            long fullIndexOffset    = bb.getLong(24)
+            long totalSummaryOffset = bb.getLong(44)
+
+            // Verify B+ chromTree header and leaf count
+            raf.seek(chromTreeOffset)
+            def ctHdr = new byte[32]
+            raf.readFully(ctHdr)
+            def ctb = java.nio.ByteBuffer.wrap(ctHdr).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+            assert ctb.getInt(0) == 0x78CA8C91
+            long chromCount = ctb.getLong(16)
+
+            // Walk R-tree leaves to verify monotonic (startChromIx, startBase) order
+            // and collect all indexed chromIds (bedGraphToBigWig silently corrupts
+            // out-of-ASCII-order contigs if the bedGraph is not LC_ALL=C sorted).
+            raf.seek(fullIndexOffset)
+            def rtHdr = new byte[48]
+            raf.readFully(rtHdr)
+            def rtb = java.nio.ByteBuffer.wrap(rtHdr).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+            assert rtb.getInt(0) == 0x2468ACE0
+
+            def seenChromIds = new LinkedHashSet<Integer>()
+            def leafBounds   = []
+            boolean leafValid = true
+            def walkNode
+            walkNode = { long offset ->
+                raf.seek(offset)
+                def nh = new byte[4]
+                raf.readFully(nh)
+                def nb = java.nio.ByteBuffer.wrap(nh).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+                boolean isLeaf = (nb.get(0) & 0xFF) != 0
+                int count = nb.getShort(2) & 0xFFFF
+                if (isLeaf) {
+                    def buf = new byte[count * 32]
+                    raf.readFully(buf)
+                    def lb = java.nio.ByteBuffer.wrap(buf).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+                    for (int i = 0; i < count; i++) {
+                        int base = i * 32
+                        int sChr = lb.getInt(base)
+                        int sPos = lb.getInt(base + 4)
+                        int eChr = lb.getInt(base + 8)
+                        int ePos = lb.getInt(base + 12)
+                        if (eChr < sChr || (eChr == sChr && ePos < sPos)) {
+                            leafValid = false
+                        } else {
+                            for (int c = sChr; c <= eChr; c++) seenChromIds.add(c)
+                        }
+                        leafBounds.add([sChr, sPos, eChr, ePos])
+                    }
+                } else {
+                    def buf = new byte[count * 24]
+                    raf.readFully(buf)
+                    def nb2 = java.nio.ByteBuffer.wrap(buf).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+                    def children = []
+                    for (int i = 0; i < count; i++) {
+                        children.add(nb2.getLong(i * 24 + 16))
+                    }
+                    children.each { walkNode(it) }
+                }
+            }
+            walkNode(fullIndexOffset + 48L)
+
+            boolean monotonic = leafValid
+            for (int i = 1; i < leafBounds.size() && monotonic; i++) {
+                def prev = leafBounds[i - 1]
+                def cur  = leafBounds[i]
+                if (cur[0] < prev[2] || (cur[0] == prev[2] && cur[1] < prev[3])) {
+                    monotonic = false
+                }
+            }
+
+            raf.seek(totalSummaryOffset)
+            def sumBytes = new byte[40]
+            raf.readFully(sumBytes)
+            def sb = java.nio.ByteBuffer.wrap(sumBytes).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+            return [
+                basesCovered: sb.getLong(0),
+                sumData     : sb.getDouble(24),
+                chromCount  : chromCount,
+                indexedChroms: seenChromIds.size(),
+                rtreeMonotonic: monotonic
+            ]
+        } finally {
+            raf.close()
+        }
+    }
+
+    test("coverage_tool mosdepth with BPM and ignore_duplicates produces valid BigWigs with unique <= all") {
+
+        when {
+            params {
+                outdir                     = "$outputDir"
+                input                      = "${projectDir}/tests/testdata/samplesheet_test.csv"
+                fasta                      = "${projectDir}/tests/testdata/genome/genome.fa"
+                gtf                        = "${projectDir}/tests/testdata/genome/annotation.gtf"
+                gff                        = null
+                coverage_tool              = 'mosdepth'
+                coverage_normalize         = 'BPM'
+                coverage_ignore_duplicates = true
+                write_cram                 = false
+                skip_multiqc               = true
+            }
+        }
+
+        then {
+            assert workflow.success
+            def tasks = workflow.trace.tasks().collect { it.name }
+            def peAll  = readBigWigSummary(file("$outputDir/coverage/all/PE_REV_all.bigWig"))
+            def peUniq = readBigWigSummary(file("$outputDir/coverage/unique/PE_REV_unique.bigWig"))
+            def ontAll = readBigWigSummary(file("$outputDir/coverage/all/ONT_LONG_all.bigWig"))
+            def ontUnq = readBigWigSummary(file("$outputDir/coverage/unique/ONT_LONG_unique.bigWig"))
+
+            assertAll(
+                { assert tasks.any { it.contains('MOSDEPTH_COVERAGE') } },
+                { assert tasks.any { it.contains('UCSC_BEDGRAPHTOBIGWIG_ALL') } },
+                { assert tasks.any { it.contains('UCSC_BEDGRAPHTOBIGWIG_UNIQUE') } },
+                { assert !tasks.any { it.contains('BAMCOVERAGE') } },
+                { assert peAll.basesCovered == 13500 && peUniq.basesCovered == 13500 },
+                { assert peAll.sumData > peUniq.sumData && peUniq.sumData > 0.0 },
+                { assert peAll.rtreeMonotonic && peUniq.rtreeMonotonic },
+                { assert ontAll.basesCovered == 13500 && ontUnq.basesCovered == 13500 },
+                { assert ontAll.sumData > ontUnq.sumData && ontUnq.sumData > 0.0 },
+                { assert ontAll.rtreeMonotonic && ontUnq.rtreeMonotonic }
+            )
+        }
+    }
+
+    test("coverage_tool mosdepth preserves all contigs in R-tree when FASTA contigs are not in ASCII order") {
+
+        setup {
+            def seq = file("${projectDir}/tests/testdata/genome/genome.fa")
+                .readLines().findAll { !it.startsWith('>') }.join('')
+            // Deliberately non-ASCII FASTA order (matches Tb427 Chr1..Chr9, Chr10, BES*):
+            // ASCII order is BES1 < chr1 < chr10 < chr2.
+            def c1 = seq.substring(0, 3000)
+            def c2 = seq.substring(3000, 6000)
+            def c3 = seq.substring(6000, 9000)
+            def c4 = seq.substring(9000, 12000)
+            def fa = file("$outputDir/non_ascii.fa")
+            fa.text = ">chr2\n${c1}\n>chr10\n${c2}\n>chr1\n${c3}\n>BES1\n${c4}\n"
+            def gtf = file("$outputDir/non_ascii.gtf")
+            gtf.text = [
+                "chr2\tsrc\tCDS\t200\t1200\t.\t+\t0\tgene_id \"G_CHR2\"; transcript_id \"G_CHR2\";",
+                "chr10\tsrc\tCDS\t200\t1200\t.\t+\t0\tgene_id \"G_CHR10\"; transcript_id \"G_CHR10\";",
+                "chr1\tsrc\tCDS\t200\t1200\t.\t+\t0\tgene_id \"G_CHR1\"; transcript_id \"G_CHR1\";",
+                "BES1\tsrc\tCDS\t200\t1200\t.\t+\t0\tgene_id \"G_BES1\"; transcript_id \"G_BES1\";",
+            ].join("\n") + "\n"
+            // Synthetic SE reads spanning all 4 contigs
+            def fq = file("$outputDir/non_ascii.fastq.gz")
+            def sb = new StringBuilder()
+            def contigs = [c1, c2, c3, c4]
+            int r = 0
+            contigs.eachWithIndex { s, ci ->
+                for (int pos = 250; pos < 950; pos += 50) {
+                    def rd = s.substring(pos, pos + 75)
+                    sb.append("@r_${ci}_${r++}\n${rd}\n+\n${'I' * 75}\n")
+                }
+            }
+            new java.util.zip.GZIPOutputStream(new FileOutputStream(fq)).withStream { gos ->
+                gos.write(sb.toString().getBytes('UTF-8'))
+            }
+            def sheet = file("$outputDir/non_ascii_sheet.csv")
+            sheet.text = "sample,fastq_1,fastq_2,read_type,strandedness,md5_1,md5_2,library\nS_MULTI,${fq},,single,forward,,,\n"
+        }
+
+        when {
+            params {
+                outdir        = "$outputDir/run"
+                input         = "$outputDir/non_ascii_sheet.csv"
+                fasta         = "$outputDir/non_ascii.fa"
+                gtf           = "$outputDir/non_ascii.gtf"
+                gff           = null
+                coverage_tool = 'mosdepth'
+                write_cram    = false
+                skip_multiqc  = true
+            }
+        }
+
+        then {
+            assert workflow.success
+            def bwAll  = readBigWigSummary(file("$outputDir/run/coverage/all/S_MULTI_all.bigWig"))
+            def bwUniq = readBigWigSummary(file("$outputDir/run/coverage/unique/S_MULTI_unique.bigWig"))
+            assertAll(
+                { assert bwAll.chromCount == 4 && bwUniq.chromCount == 4 },
+                { assert bwAll.indexedChroms == 4 && bwUniq.indexedChroms == 4 },
+                { assert bwAll.rtreeMonotonic && bwUniq.rtreeMonotonic },
+                { assert bwAll.basesCovered == 12000 && bwUniq.basesCovered == 12000 },
+                { assert bwAll.sumData > 0.0 && bwUniq.sumData > 0.0 && bwAll.sumData >= bwUniq.sumData }
+            )
+        }
+    }
+
+    test("coverage_tool mosdepth rejects unsupported RPGC normalization cleanly at startup") {
+
+        when {
+            params {
+                outdir             = "$outputDir"
+                input              = "${projectDir}/tests/testdata/samplesheet_test.csv"
+                fasta              = "${projectDir}/tests/testdata/genome/genome.fa"
+                gtf                = "${projectDir}/tests/testdata/genome/annotation.gtf"
+                gff                = null
+                coverage_tool      = 'mosdepth'
+                coverage_normalize = 'RPGC'
+                skip_coverage      = false
+                skip_multiqc       = true
+            }
+        }
+
+        then {
+            assert workflow.failed
+            assert workflow.stdout.join("\n").contains("RPGC is not supported with --coverage_tool mosdepth") ||
+                   workflow.stderr.join("\n").contains("RPGC is not supported with --coverage_tool mosdepth")
+        }
+    }
+}
