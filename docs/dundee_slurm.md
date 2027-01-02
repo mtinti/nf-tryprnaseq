@@ -10,7 +10,7 @@ The Dundee compute nodes provide fast **node-local `/tmp` scratch** (~380 GB on 
 cd /cluster/majf_lab/$USER/my_project
 mkdir -p logs/slurm sif_cache
 
-# 1) Pre-pull all 15 pinned Singularity images (~2.5 GB total)
+# 1) Pre-pull all 17 pinned Singularity images (~3.4 GB total)
 bash /path/to/nf-tryprnaseq/scripts/pull_containers.sh "$PWD/sif_cache"
 
 # 2) Pre-cache Nextflow plugins into a shared NXF_HOME (avoids concurrent plugin downloads)

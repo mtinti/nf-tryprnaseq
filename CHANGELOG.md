@@ -8,7 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### `Added`
 
 - `--coverage_tool mosdepth|deeptools` parameter (default: `mosdepth`; `myrnaseq_compat` remains pinned to `deeptools` for byte-identical BigWig parity with `myRna-seq v1.0`).
-- Local `MOSDEPTH_COVERAGE` + `UCSC_BEDGRAPHTOBIGWIG` modules using pinned nf-core containers (`htslib_mosdepth_gzip:4108dd38be84e40a` and `ucsc-bedgraphtobigwig:482--2d280d39bedffa30`) to generate normalized all/unique BigWig tracks concurrently in C/Nim on a shared sample-level denominator (`unique <= all` everywhere), with valid all-zero BigWigs for empty/unmapped samples and fast fail on `RPGC` with `mosdepth`.
+- Local `MOSDEPTH_COVERAGE` + `UCSC_BEDGRAPHTOBIGWIG` modules using pinned nf-core containers (`htslib_mosdepth_gzip:4108dd38be84e40a` and `ucsc-bedgraphtobigwig:482--2d280d39bedffa30`) to generate `LC_ALL=C`-sorted, normalized all/unique BigWig tracks concurrently in C/Nim using bin-size-independent base-level normalization on a shared sample-level denominator (`unique <= all` everywhere), with valid all-zero BigWigs for empty/unmapped samples and fast fail on `RPGC` with `mosdepth`.
 
 ### `Changed`
 

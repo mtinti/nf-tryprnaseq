@@ -37,7 +37,7 @@ process MOSDEPTH_COVERAGE {
     """
     set -euo pipefail
 
-    awk -F'\\t' '\$2 + 0 > 0 { print \$1 "\\t" \$2 }' "${fasta_fai}" > "${prefix}.chrom.sizes"
+    awk -F'\\t' '\$2 + 0 > 0 { print \$1 "\\t" \$2 }' "${fasta_fai}" | LC_ALL=C sort -k1,1 > "${prefix}.chrom.sizes"
     if [ ! -s "${prefix}.chrom.sizes" ]; then
         echo "ERROR: FASTA index contains no positive-length contigs." >&2
         exit 1
@@ -146,7 +146,7 @@ process MOSDEPTH_COVERAGE {
                     }
                 }
             }
-        ' > "\$out_bg"
+        ' | LC_ALL=C sort -k1,1 -k2,2n -T . > "\$out_bg"
     }
 
     bed_to_bedgraph all_cov.regions.bed.gz "${prefix}_all.bedGraph" &

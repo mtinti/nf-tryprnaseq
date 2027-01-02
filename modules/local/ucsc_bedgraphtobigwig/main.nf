@@ -22,7 +22,13 @@ process UCSC_BEDGRAPHTOBIGWIG {
     prefix = task.ext.prefix ?: "${meta.id}"
     """
     set -euo pipefail
-    bedGraphToBigWig "${bedgraph}" "${sizes}" "${prefix}.bigWig"
+    if LC_ALL=C sort -c -k1,1 -k2,2n "${bedgraph}" 2>/dev/null; then
+        bedGraphToBigWig "${bedgraph}" "${sizes}" "${prefix}.bigWig"
+    else
+        LC_ALL=C sort -k1,1 -k2,2n -T . "${bedgraph}" > "${prefix}.sorted.bedGraph"
+        bedGraphToBigWig "${prefix}.sorted.bedGraph" "${sizes}" "${prefix}.bigWig"
+        rm -f "${prefix}.sorted.bedGraph"
+    fi
     """
 
     stub:
