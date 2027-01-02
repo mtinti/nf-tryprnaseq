@@ -3,7 +3,9 @@
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## Unreleased
+## v1.3.0 - 2027-01-02
+
+Performance and reliability release introducing exact CIGAR-aware `mosdepth` + UCSC `bedGraphToBigWig` coverage, ~2.5x faster CRAM order verification with `-I` immutable-BAM mode, bounded multi-library `SAMTOOLS_MARKDUP`, cache-bypassed authoritative `CHECK_MD5` resume validation, and strict Slurm array lock refusal. Verified on a 6-sample mixed Dundee cluster parity run (`2 SE + 2 PE + 2 ONT`, 32 cores) with `0 / 8,963` gene count differences across all 6 samples in both `myrnaseq_compat` and modern modes, `12/12` `6/6` CRAM passes, `12/12` byte-identical `compat` BigWigs vs `v1.0.0`, `0` `unique > all` base violations, and `1.95x` faster combined align + markdup + coverage stages (`6.0x` faster duplicate marking, `1.8x` faster coverage).
 
 ### `Added`
 
