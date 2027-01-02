@@ -71,8 +71,18 @@ process MOSDEPTH_COVERAGE {
     wait "\$pid_uniq"
 
     # Compute exact sample-level scale factor from all_cov so all and unique share the exact same scale (unique <= all).
-    # RPKM and CPM read exact integer aligned bases from mosdepth.summary.txt (truly bin-size-independent).
-    total_bases=\$(awk -F'\\t' '\$1 == "total" { printf "%.15g\\n", \$3 + 0; found=1; exit } END { if (!found) print "0" }' all_cov.mosdepth.summary.txt)
+    # RPKM and CPM read exact integer aligned bases from the FINAL 'total' aggregate row of mosdepth.summary.txt
+    # (so a contig literally named 'total' cannot shadow the global aggregate), failing loudly if malformed.
+    total_bases=\$(awk -F'\\t' '
+        \$1 == "total" { val = \$3 + 0; found = 1 }
+        END {
+            if (!found) {
+                print "ERROR: mosdepth summary is missing final total aggregate row." > "/dev/stderr"
+                exit 1
+            }
+            printf "%.15g\\n", val
+        }
+    ' all_cov.mosdepth.summary.txt)
     if [ "${norm_mode}" = "None" ]; then
         scale="1"
     elif [ "${norm_mode}" = "BPM" ]; then

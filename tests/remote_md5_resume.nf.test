@@ -70,8 +70,13 @@ nextflow_pipeline {
             }
             assert cachedFq != null && cachedFq.isFile() : "Could not locate cached DOWNLOAD_FASTQ output in ${nfWorkDir}"
 
-            // Replace cached file with a different valid gzip while keeping filename and metadata untouched
-            cachedFq.bytes = file("${projectDir}/tests/testdata/reads/pe_rev_R1.fastq.gz").bytes
+            // Flip 1 byte in-place while preserving the EXACT byte size and original mtime
+            // (proves CHECK_MD5 cache=false catches metadata-invisible corruption before FASTP).
+            def origMtime = cachedFq.lastModified()
+            byte[] mutatedBytes = cachedFq.bytes
+            mutatedBytes[mutatedBytes.length - 1] = (byte) (mutatedBytes[mutatedBytes.length - 1] ^ 0xFF)
+            cachedFq.bytes = mutatedBytes
+            assert cachedFq.setLastModified(origMtime)
 
             // Re-run with -resume: DOWNLOAD_FASTQ stays cached, CHECK_MD5 must re-run and fail BEFORE FASTP
             def isArm = System.getProperty('os.arch').toLowerCase().contains('aarch64') ||

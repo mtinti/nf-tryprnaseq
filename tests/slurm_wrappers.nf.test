@@ -260,46 +260,20 @@ r3 = subprocess.run(["bash", str(repo / "scripts/submit_nextflow_slurm_array.sh"
 assert r3.returncode == 0 and "SKIP" in r3.stdout, f"Expected SKIP:\\n{r3.stdout}\\n{r3.stderr}"
 assert len(call_log.read_text(encoding="utf-8").splitlines()) == calls_after_2
 
-# 4) Active lock refuses concurrent overwrite; stale lock from dead Slurm job is reclaimed atomically!
+# 4) Existing lock ALWAYS refuses concurrent overwrite and prints owner + manual cleanup hint (never auto-steals)!
 lock_dir = submit_dir / "cohort_out/.locks/S1.lock"
 lock_dir.mkdir(parents=True)
 r_lock = subprocess.run(["bash", str(repo / "scripts/submit_nextflow_slurm_array.sh")], cwd=submit_dir, env=e3, capture_output=True, text=True)
-assert r_lock.returncode != 0 and "holds lock" in r_lock.stderr
+assert r_lock.returncode != 0 and "holds lock" in r_lock.stderr and "rm -rf" in r_lock.stderr
 
-# 4b) With mock squeue: alive owning job is refused; dead owning job is reclaimed; squeue failure is refused!
-mock_bin = work / "mock_squeue_bin"
-mock_bin.mkdir()
-mock_sq = mock_bin / "squeue"
-mock_sq.write_text(
-    "#!/bin/bash\\n"
-    "if [[ \\"${MOCK_SQUEUE_FAIL:-0}\\" == \\"1\\" ]]; then exit 1; fi\\n"
-    "printf '%s\\\\n' \\"${MOCK_SQUEUE_OUT:-}\\"\\n",
-    encoding="utf-8",
-)
-mock_sq.chmod(0o755)
-cur_user = os.environ.get("USER") or subprocess.check_output(["id", "-un"], text=True).strip()
+# 4b) Even with owner metadata present, lock is refused strictly and owner info is surfaced cleanly
 (lock_dir / "owner").write_text(
-    f"job=8888 task=1 slurm_job_id=888801 user={cur_user} node=test start=2027-01-01T00:00:00Z\\n",
+    "job=8888 task=1 slurm_job_id=888801 user=test node=node01 start=2027-01-01T00:00:00Z\\n",
     encoding="utf-8",
 )
-e_sq = e3.copy()
-e_sq["PATH"] = f"{mock_bin}:{e3.get('PATH', '')}"
-# Alive in squeue -> refused
-e_sq_alive = e_sq.copy()
-e_sq_alive["MOCK_SQUEUE_OUT"] = "888801 8888_1 8888_1"
-r_alive = subprocess.run(["bash", str(repo / "scripts/submit_nextflow_slurm_array.sh")], cwd=submit_dir, env=e_sq_alive, capture_output=True, text=True)
-assert r_alive.returncode != 0 and "holds lock" in r_alive.stderr, f"Expected active lock refusal: {r_alive.stderr}"
-# squeue error -> refused safely
-e_sq_err = e_sq.copy()
-e_sq_err["MOCK_SQUEUE_FAIL"] = "1"
-r_err = subprocess.run(["bash", str(repo / "scripts/submit_nextflow_slurm_array.sh")], cwd=submit_dir, env=e_sq_err, capture_output=True, text=True)
-assert r_err.returncode != 0 and "holds lock" in r_err.stderr, f"Expected squeue-error lock refusal: {r_err.stderr}"
-# Absent from squeue (rc=0) -> reclaimed atomically and skips cleanly
-e_sq_dead = e_sq.copy()
-e_sq_dead["MOCK_SQUEUE_OUT"] = "999999 9999_1 9999_1"
-r_dead = subprocess.run(["bash", str(repo / "scripts/submit_nextflow_slurm_array.sh")], cwd=submit_dir, env=e_sq_dead, capture_output=True, text=True)
-assert r_dead.returncode == 0 and "Reclaimed stale lock" in r_dead.stderr and "SKIP" in r_dead.stdout, f"Expected stale lock reclaim:\\n{r_dead.stdout}\\n{r_dead.stderr}"
-assert not lock_dir.exists()
+r_lock_owner = subprocess.run(["bash", str(repo / "scripts/submit_nextflow_slurm_array.sh")], cwd=submit_dir, env=e3, capture_output=True, text=True)
+assert r_lock_owner.returncode != 0 and "holds lock" in r_lock_owner.stderr and "job=8888 task=1" in r_lock_owner.stderr
+shutil.rmtree(lock_dir)
 
 # 5) Failed FORCE_RERUN preserves previous good S1 output via staging!
 e5 = e2.copy()
