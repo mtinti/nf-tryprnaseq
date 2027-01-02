@@ -61,8 +61,17 @@ workflow PIPELINE_INITIALISATION {
     if (params.publish_dir_mode == 'move') {
         error("--publish_dir_mode 'move' is not supported because downstream tasks read published intermediate outputs; use 'copy' or 'symlink'.")
     }
-    if (params.bowtie2_index) {
+    if (params.aligner == 'bowtie2' && params.bowtie2_index) {
         validateBowtie2IndexDir(params.bowtie2_index)
+    }
+    if (params.aligner == 'star' && params.star_index) {
+        validateStarIndexDir(params.star_index)
+    }
+    if (params.aligner == 'star' && params.bowtie2_index) {
+        log.warn("Parameter --bowtie2_index is ignored when --aligner star is selected (pass --star_index for a pre-built STAR index).")
+    }
+    if (params.aligner == 'bowtie2' && params.star_index) {
+        log.warn("Parameter --star_index is ignored when --aligner bowtie2 is selected (pass --bowtie2_index for a pre-built Bowtie2 index).")
     }
 
     //
@@ -156,6 +165,27 @@ def validateBowtie2IndexDir(String index_dir_path) {
     }
     if (!missing_or_empty.isEmpty()) {
         error("--bowtie2_index directory '${index_dir_path}' has an incomplete or empty Bowtie2 index for prefix '${prefix}'. Missing/empty files: ${missing_or_empty.join(', ')}")
+    }
+}
+
+def validateStarIndexDir(String index_dir_path) {
+    def dir = file(index_dir_path)
+    if (!dir.exists() || !dir.isDirectory()) {
+        error("--star_index must be an existing directory: '${index_dir_path}'")
+    }
+    def required_files = [
+        'Genome', 'SA', 'SAindex', 'chrName.txt', 'chrLength.txt',
+        'chrNameLength.txt', 'genomeParameters.txt'
+    ]
+    def missing_or_empty = []
+    required_files.each { name ->
+        def f = file("${index_dir_path}/${name}")
+        if (!f.exists() || f.size() == 0) {
+            missing_or_empty << name
+        }
+    }
+    if (!missing_or_empty.isEmpty()) {
+        error("--star_index directory '${index_dir_path}' is missing required non-empty STAR index file(s): ${missing_or_empty.join(', ')}")
     }
 }
 
@@ -349,12 +379,12 @@ def toolCitationText(boolean include_nanoplot) {
         "Tools used in the workflow included:",
         "fastp (Chen et al. 2018),",
         include_nanoplot ? "NanoPlot (De Coster & Rademakers 2023)," : "",
-        "Bowtie2 (Langmead & Salzberg 2012),",
+        params.aligner == 'star' ? "STAR (Dobin et al. 2013)," : "Bowtie2 (Langmead & Salzberg 2012),",
         "minimap2 (Li 2018),",
         "SAMtools (Danecek et al. 2021),",
         "Picard,",
         "featureCounts (Liao et al. 2014),",
-        "deepTools (Ramirez et al. 2016),",
+        params.coverage_tool == 'mosdepth' ? "mosdepth (Pedersen & Quinlan 2018)," : "deepTools (Ramirez et al. 2016),",
         "and MultiQC (Ewels et al. 2016)."
     ].findAll { it }.join(' ').trim()
 

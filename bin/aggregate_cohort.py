@@ -100,6 +100,7 @@ def stage_multiqc_inputs(
     globs_and_spec = [
         ("qc/fastp/*.fastp.json", "fastp", "all_sections", "1"),
         ("qc/bowtie2/*.bowtie2.log", "Bowtie 2 / HiSAT2", "all_sections", "0"),
+        ("qc/star/*.Log.final.out", "STAR", "SummaryLog", "0"),
         ("qc/nanoplot/*_NanoStats.txt", "NanoStat", "all_sections", "1"),
         ("qc/markduplicates/*.picard_md.metrics.txt", "Picard", "DuplicationMetrics", "0"),
         ("qc/markduplicates/*.samtools_md.json", "Samtools", "markdup", "0"),
@@ -112,6 +113,7 @@ def stage_multiqc_inputs(
     suffix_map = {
         ("fastp", "all_sections"): ".fastp.json",
         ("Bowtie 2 / HiSAT2", "all_sections"): ".bowtie2.log",
+        ("STAR", "SummaryLog"): ".Log.final.out",
         ("NanoStat", "all_sections"): "_NanoStats.txt",
         ("Picard", "DuplicationMetrics"): ".picard_md.metrics.txt",
         ("Samtools", "markdup"): ".samtools_md.json",

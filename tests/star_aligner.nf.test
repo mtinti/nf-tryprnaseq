@@ -1,0 +1,237 @@
+nextflow_pipeline {
+
+    name "Test STAR aligner end-to-end, pre-built index validation, Picard mode, CRAM archival, and empty-read safety"
+    script "../main.nf"
+    tag "pipeline"
+    tag "ci"
+
+    def parseMatrix = { File tsv ->
+        def lines = tsv.readLines().findAll { it.trim() }
+        def header = lines[0].split('\t')
+        def samples = header[6..-1]
+        def result = [:].withDefault { [:] }
+        lines.drop(1).each { line ->
+            def cols = line.split('\t')
+            def gid = cols[0]
+            samples.eachWithIndex { s, idx ->
+                result[s][gid] = cols[6 + idx].toDouble()
+            }
+        }
+        return result
+    }
+
+    def sumCounts = { Map geneMap ->
+        return geneMap.values().sum { it as long }
+    }
+
+    def writeMainStarSheet = { String outPath, String readsDir ->
+        def csv = new File(outPath)
+        csv.parentFile.mkdirs()
+        csv.text = [
+            "sample,fastq_1,fastq_2,read_type,strandedness,md5_1,md5_2,library",
+            "PE_REV,${readsDir}/pe_rev_R1.fastq.gz,${readsDir}/pe_rev_R2.fastq.gz,paired,reverse,,,lib_pe",
+            "SE_FWD,${readsDir}/se_fwd.fastq.gz,,single,forward,,,lib_se",
+            "PE_MERGED,${readsDir}/pe_lane1_R1.fastq.gz,${readsDir}/pe_lane1_R2.fastq.gz,paired,reverse,,,lib_m",
+            "PE_MERGED,${readsDir}/pe_lane2_R1.fastq.gz,${readsDir}/pe_lane2_R2.fastq.gz,paired,reverse,,,lib_m"
+        ].join('\n') + '\n'
+        return csv.absolutePath
+    }
+
+    def writeEmptyGz = { File target ->
+        target.parentFile.mkdirs()
+        new java.util.zip.GZIPOutputStream(new FileOutputStream(target)).close()
+    }
+
+    test("STAR aligner with samtools markdup, mosdepth coverage, 6/6 CRAM checks, and MultiQC") {
+
+        setup {
+            writeMainStarSheet("$outputDir/star_main.csv", "${projectDir}/tests/testdata/reads")
+        }
+
+        when {
+            params {
+                outdir              = "$outputDir"
+                input               = "$outputDir/star_main.csv"
+                fasta               = "${projectDir}/tests/testdata/genome/genome.fa"
+                gtf                 = "${projectDir}/tests/testdata/genome/annotation.gtf"
+                gff                 = null
+                aligner             = 'star'
+                markduplicates_tool = 'samtools'
+                coverage_tool       = 'mosdepth'
+                write_cram          = true
+                save_bam            = true
+                skip_coverage       = false
+                skip_multiqc        = false
+            }
+        }
+
+        then {
+            assert workflow.success
+            def allC  = parseMatrix(file("$outputDir/counts/all_counts_matrix.tsv"))
+            def uniC  = parseMatrix(file("$outputDir/counts/unique_counts_matrix.tsv"))
+            def tasks = workflow.trace.tasks().collect { it.name }
+
+            def mqcSources = file("$outputDir/multiqc/multiqc_data/multiqc_sources.txt").text
+            def mqcStarTxt = file("$outputDir/multiqc/multiqc_data/multiqc_star.txt").text
+            def versionsTxt = file("$outputDir/pipeline_info/tryprnaseq_software_mqc_versions.yml").text
+
+            assertAll(
+                { assert tasks.any { it.contains('STAR_GENOMEGENERATE') } },
+                { assert tasks.any { it.contains('STAR_ALIGN') } },
+                { assert !tasks.any { it.contains('BOWTIE2_BUILD') } },
+                { assert !tasks.any { it.contains('BOWTIE2_ALIGN') } },
+                // Positive counts & unique <= all invariant across PE, SE, and multi-lane PE
+                { assert sumCounts(allC['PE_REV'])    > 0L },
+                { assert sumCounts(uniC['PE_REV'])    > 0L && sumCounts(uniC['PE_REV']) <= sumCounts(allC['PE_REV']) },
+                { assert sumCounts(allC['SE_FWD'])    > 0L },
+                { assert sumCounts(uniC['SE_FWD'])    > 0L && sumCounts(uniC['SE_FWD']) <= sumCounts(allC['SE_FWD']) },
+                { assert sumCounts(allC['PE_MERGED']) > 0L },
+                { assert sumCounts(uniC['PE_MERGED']) > 0L && sumCounts(uniC['PE_MERGED']) <= sumCounts(allC['PE_MERGED']) },
+                // Multi-copy vs unique discrimination on synthetic genome (gene1 unique, vsgA/vsgB identical paralogs)
+                { assert uniC['PE_REV']['gene1'] > 0 },
+                { assert uniC['PE_REV']['vsgA'] == 0 && uniC['PE_REV']['vsgB'] == 0 },
+                { assert (allC['PE_REV']['vsgA'] + allC['PE_REV']['vsgB']) > 0 },
+                // Lossless 6/6 CRAM checks pass on STAR paired, single, and merged BAMs
+                {
+                    ['PE_REV', 'SE_FWD', 'PE_MERGED'].each { s ->
+                        def chk = file("$outputDir/cram/${s}.cram_check.tsv").text
+                        ['file_end', 'index', 'read_count', 'read_content', 'reference', 'alignments'].each { c ->
+                            assert chk.contains("${c}\tpass\t") : "CRAM check '${c}' failed for ${s}"
+                        }
+                        assert file("$outputDir/coverage/all/${s}_all.bigWig").size() > 0
+                        assert file("$outputDir/coverage/unique/${s}_unique.bigWig").size() > 0
+                        assert file("$outputDir/bam/${s}.bam").size() > 0
+                        assert file("$outputDir/bam/${s}.bam.bai").size() > 0
+                    }
+                },
+                // STAR logs published and ingested cleanly into MultiQC with 0 collisions
+                { assert file("$outputDir/qc/star/PE_REV.Log.final.out").size() > 0 },
+                { assert file("$outputDir/qc/star/SE_FWD.Log.final.out").size() > 0 },
+                { assert file("$outputDir/qc/star/PE_MERGED_T1.Log.final.out").size() > 0 },
+                { assert file("$outputDir/qc/star/PE_MERGED_T2.Log.final.out").size() > 0 },
+                { assert mqcSources.contains("STAR\tSummaryLog\tPE_REV\t") },
+                { assert mqcSources.contains("STAR\tSummaryLog\tSE_FWD\t") },
+                { assert mqcSources.contains("STAR\tSummaryLog\tPE_MERGED_T1\t") },
+                { assert mqcSources.contains("STAR\tSummaryLog\tPE_MERGED_T2\t") },
+                { assert mqcStarTxt.contains("PE_REV") && mqcStarTxt.contains("SE_FWD") },
+                { assert versionsTxt.contains("STAR_ALIGN") && versionsTxt.contains("star:") }
+            )
+        }
+    }
+
+    test("STAR aligner with Picard markdup, pre-built --star_index validation, and 0-read empty sample") {
+
+        setup {
+            // Create a valid pre-built STAR index via STAR container so VALIDATE_STAR_INDEX is exercised
+            def idxDir = new File("$outputDir/prebuilt_star_idx")
+            idxDir.mkdirs()
+            def genomeDir = new File("${projectDir}/tests/testdata/genome").canonicalPath
+            def cmd = [
+                'docker', 'run', '--rm',
+                '-v', "${genomeDir}:/ref:ro",
+                '-v', "${idxDir.canonicalPath}:/idx",
+                'community.wave.seqera.io/library/htslib_samtools_star_gawk:ae438e9a604351a4',
+                'STAR', '--runMode', 'genomeGenerate', '--runThreadN', '2',
+                '--genomeDir', '/idx', '--genomeFastaFiles', '/ref/genome.fa',
+                '--genomeSAindexNbases', '5', '--genomeChrBinNbits', '10'
+            ]
+            def proc = cmd.execute()
+            def errBuf = new StringBuilder()
+            proc.consumeProcessOutput(new StringBuilder(), errBuf)
+            assert proc.waitFor() == 0 : "Failed to pre-build test STAR index: ${errBuf}"
+
+            def e1 = new File("$outputDir/empty_R1.fastq.gz")
+            def e2 = new File("$outputDir/empty_R2.fastq.gz")
+            writeEmptyGz(e1)
+            writeEmptyGz(e2)
+
+            def csv = new File("$outputDir/star_picard_empty.csv")
+            csv.text = [
+                "sample,fastq_1,fastq_2,read_type,strandedness,md5_1,md5_2",
+                "PE_REV,${projectDir}/tests/testdata/reads/pe_rev_R1.fastq.gz,${projectDir}/tests/testdata/reads/pe_rev_R2.fastq.gz,paired,reverse,,",
+                "EMPTY_PE,${e1.absolutePath},${e2.absolutePath},paired,unstranded,,"
+            ].join('\n') + '\n'
+        }
+
+        when {
+            params {
+                outdir              = "$outputDir"
+                input               = "$outputDir/star_picard_empty.csv"
+                fasta               = "${projectDir}/tests/testdata/genome/genome.fa"
+                gtf                 = "${projectDir}/tests/testdata/genome/annotation.gtf"
+                gff                 = null
+                aligner             = 'star'
+                star_index          = "$outputDir/prebuilt_star_idx"
+                markduplicates_tool = 'picard'
+                write_cram          = true
+                skip_coverage       = false
+                skip_multiqc        = false
+            }
+        }
+
+        then {
+            assert workflow.success
+            def tasks = workflow.trace.tasks().collect { it.name }
+            def allC  = parseMatrix(file("$outputDir/counts/all_counts_matrix.tsv"))
+            def qcTxt = file("$outputDir/counts/all_assignment_qc_mqc.tsv").text
+            def chkE  = file("$outputDir/cram/EMPTY_PE.cram_check.tsv").text
+
+            assertAll(
+                { assert tasks.any { it.contains('VALIDATE_STAR_INDEX') } },
+                { assert !tasks.any { it.contains('STAR_GENOMEGENERATE') } },
+                { assert tasks.any { it.contains('PICARD_MARKDUPLICATES') } },
+                { assert file("$outputDir/reference/star_index_validation.txt").text.contains("status\tPASS") },
+                { assert sumCounts(allC['PE_REV'])   > 0L },
+                { assert sumCounts(allC['EMPTY_PE']) == 0L },
+                { assert qcTxt.contains("EMPTY_PE") && qcTxt.contains("ZERO_COUNTS") },
+                {
+                    ['file_end', 'index', 'read_count', 'read_content', 'reference', 'alignments'].each { c ->
+                        assert chkE.contains("${c}\tpass\t") : "Empty CRAM check '${c}' failed"
+                    }
+                },
+                { assert file("$outputDir/multiqc/multiqc_report.html").size() > 0 }
+            )
+        }
+    }
+
+    test("Fails fast when pre-built --star_index contigs do not match --fasta") {
+
+        setup {
+            def badIdx = new File("$outputDir/bad_star_idx")
+            badIdx.mkdirs()
+            ['Genome', 'SA', 'SAindex', 'chrName.txt', 'chrLength.txt', 'genomeParameters.txt'].each { name ->
+                new File(badIdx, name).text = "dummy\n"
+            }
+            new File(badIdx, 'chrNameLength.txt').text = "WRONG_CONTIG\t9999\n"
+
+            def csv = new File("$outputDir/bad_idx.csv")
+            csv.text = [
+                "sample,fastq_1,fastq_2,read_type,strandedness,md5_1,md5_2",
+                "SE_FWD,${projectDir}/tests/testdata/reads/se_fwd.fastq.gz,,single,forward,,"
+            ].join('\n') + '\n'
+        }
+
+        when {
+            params {
+                outdir        = "$outputDir"
+                input         = "$outputDir/bad_idx.csv"
+                fasta         = "${projectDir}/tests/testdata/genome/genome.fa"
+                gtf           = "${projectDir}/tests/testdata/genome/annotation.gtf"
+                gff           = null
+                aligner       = 'star'
+                star_index    = "$outputDir/bad_star_idx"
+                skip_coverage = true
+                skip_multiqc  = true
+            }
+        }
+
+        then {
+            assert workflow.failed
+            def tasks = workflow.trace.tasks().collect { it.name }
+            assertAll(
+                { assert tasks.any { it.contains('VALIDATE_STAR_INDEX') } },
+                { assert !tasks.any { it.contains('STAR_ALIGN') } }
+            )
+        }
+    }
+}

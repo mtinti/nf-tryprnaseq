@@ -48,6 +48,7 @@ FASTA="$(abs_path "${FASTA:?Set FASTA=/path/to/genome.fa}")"
 GTF="${GTF:+$(abs_path "$GTF")}"
 GFF="${GFF:+$(abs_path "$GFF")}"
 BOWTIE2_INDEX="${BOWTIE2_INDEX:+$(abs_path "$BOWTIE2_INDEX")}"
+STAR_INDEX="${STAR_INDEX:+$(abs_path "$STAR_INDEX")}"
 OUTDIR="$(abs_path "${OUTDIR:?Set OUTDIR=/path/to/results_dir}")"
 PROFILES="${PROFILES:-dundee_slurm}"
 SIF_CACHE="$(abs_path "${SIF_CACHE:-${NXF_SINGULARITY_CACHEDIR:-$PIPELINE_DIR/singularity_cache}}")"
@@ -140,6 +141,7 @@ python3 "$PIPELINE_DIR/bin/cohort_utils.py" write-params-json \
     --gtf "$GTF" \
     --gff "$GFF" \
     --bowtie2-index "$BOWTIE2_INDEX" \
+    --star-index "$STAR_INDEX" \
     --outdir "$OUTDIR" \
     --save-bam "$SAVE_BAM" \
     --write-cram "$WRITE_CRAM" \
