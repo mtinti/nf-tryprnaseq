@@ -12,11 +12,14 @@ include { CHECK_MD5                                        } from '../modules/lo
 include { GFFREAD                                          } from '../modules/nf-core/gffread/main'
 include { VALIDATE_GTF                                     } from '../modules/local/validate_gtf/main'
 include { VALIDATE_BOWTIE2_INDEX                           } from '../modules/local/validate_bowtie2_index/main'
+include { VALIDATE_STAR_INDEX                              } from '../modules/local/validate_star_index/main'
 include { SAMTOOLS_FAIDX                                   } from '../modules/nf-core/samtools/faidx/main'
 include { BOWTIE2_BUILD                                    } from '../modules/nf-core/bowtie2/build/main'
+include { STAR_GENOMEGENERATE                              } from '../modules/local/star_genomegenerate/main'
 include { FASTP                                            } from '../modules/nf-core/fastp/main'
 include { FASTP_COMPAT                                     } from '../modules/local/fastp_compat/main'
 include { BOWTIE2_ALIGN                                    } from '../modules/nf-core/bowtie2/align/main'
+include { STAR_ALIGN                                       } from '../modules/local/star_align/main'
 include { NANOPLOT                                         } from '../modules/nf-core/nanoplot/main'
 include { MINIMAP2_ALIGN                                   } from '../modules/nf-core/minimap2/align/main'
 include { SAMTOOLS_MERGE                                   } from '../modules/nf-core/samtools/merge/main'
@@ -202,13 +205,32 @@ workflow TRYPRNASEQ {
         }
         .set { ch_reads_by_tech }
 
-    // Build or validate Bowtie2 index ONLY when Illumina samples are present
+    // Build or validate short-read aligner index ONLY when Illumina samples are present
     ch_has_illumina = ch_samplesheet
         .filter { meta, _payload -> meta.read_type != 'nanopore' }
         .count()
         .filter { it > 0 }
 
-    if (params.bowtie2_index) {
+    if (params.aligner == 'star') {
+        if (params.star_index) {
+            ch_star_index_raw = Channel.value([ [ id: 'star' ], file(params.star_index, checkIfExists: true) ])
+            VALIDATE_STAR_INDEX (
+                ch_star_index_raw.combine(ch_has_illumina).map { idx_meta, idx_dir, _n -> [ idx_meta, idx_dir ] },
+                ch_fasta_fai
+            )
+            ch_star_ready  = VALIDATE_STAR_INDEX.out.report.first()
+            ch_star_index  = ch_star_index_raw.combine(ch_star_ready).map { idx_meta, idx_dir, _ok -> [ idx_meta, idx_dir ] }.first()
+            ch_illumina_in = ch_reads_by_tech.illumina
+                .combine(ch_star_ready)
+                .map { meta, reads, _ok -> [ meta, reads ] }
+        } else {
+            STAR_GENOMEGENERATE (
+                ch_fasta_fai.combine(ch_has_illumina).map { meta, fasta, fai, _n -> [ meta, fasta, fai ] }
+            )
+            ch_star_index  = STAR_GENOMEGENERATE.out.index.first()
+            ch_illumina_in = ch_reads_by_tech.illumina
+        }
+    } else if (params.bowtie2_index) {
         ch_bt2_index_raw = Channel.value([ [ id: 'bowtie2' ], file(params.bowtie2_index, checkIfExists: true) ])
         VALIDATE_BOWTIE2_INDEX (
             ch_bt2_index_raw.combine(ch_has_illumina).map { idx_meta, idx_dir, _n -> [ idx_meta, idx_dir ] },
@@ -248,14 +270,30 @@ workflow TRYPRNASEQ {
 
     def use_samtools_markdup = (params.markduplicates_tool == 'samtools') && !params.skip_markduplicates
 
-    BOWTIE2_ALIGN (
-        ch_trimmed_reads,
-        ch_bt2_index,
-        ch_fasta,
-        false,
-        !use_samtools_markdup
-    )
-    ch_multiqc_files = ch_multiqc_files.mix(BOWTIE2_ALIGN.out.log.map { it[1] })
+    if (params.aligner == 'star') {
+        STAR_ALIGN (
+            ch_trimmed_reads,
+            ch_star_index,
+            ch_fasta_fai,
+            !use_samtools_markdup
+        )
+        ch_illumina_bam  = STAR_ALIGN.out.bam
+        ch_bowtie2_log   = Channel.empty()
+        ch_star_log      = STAR_ALIGN.out.log
+        ch_multiqc_files = ch_multiqc_files.mix(ch_star_log.map { it[1] })
+    } else {
+        BOWTIE2_ALIGN (
+            ch_trimmed_reads,
+            ch_bt2_index,
+            ch_fasta,
+            false,
+            !use_samtools_markdup
+        )
+        ch_illumina_bam  = BOWTIE2_ALIGN.out.bam
+        ch_bowtie2_log   = BOWTIE2_ALIGN.out.log
+        ch_star_log      = Channel.empty()
+        ch_multiqc_files = ch_multiqc_files.mix(ch_bowtie2_log.map { it[1] })
+    }
 
     ch_nanopore_reads = ch_reads_by_tech.nanopore
         .map { meta, reads -> [ meta, (reads instanceof List) ? reads[0] : reads ] }
@@ -281,7 +319,7 @@ workflow TRYPRNASEQ {
     //    verify exact expected lane membership & order once, then merge technical replicates
     //
     ch_illumina_lane_complete = ch_trimmed_reads
-        .join(BOWTIE2_ALIGN.out.bam, failOnDuplicate: true)
+        .join(ch_illumina_bam, failOnDuplicate: true)
         .map { meta, reads, bam -> [ meta, bam, (reads instanceof List ? reads : [ reads ]) ] }
 
     ch_nanopore_lane_complete = ch_reads_by_tech.nanopore
@@ -487,7 +525,9 @@ workflow TRYPRNASEQ {
             ch_mosdepth_in = ch_bam_bai.map { meta, bam, bai ->
                 def uniq_mapq = (meta.read_type == 'nanopore' && params.min_mapping_quality_nanopore != null)
                     ? params.min_mapping_quality_nanopore
-                    : params.min_mapping_quality
+                    : ((params.aligner == 'star' && params.min_mapping_quality_star != null)
+                        ? params.min_mapping_quality_star
+                        : params.min_mapping_quality)
                 tuple(meta, bam, bai, uniq_mapq)
             }
             MOSDEPTH_COVERAGE (
@@ -649,10 +689,11 @@ workflow TRYPRNASEQ {
         )
 
         // Build deterministic expected MultiQC source manifest from successful inputs
-        // (Picard DuplicationMetrics & Bowtie2 are optional-if-empty on 0-read trimmed libraries)
+        // (Picard DuplicationMetrics, Bowtie2, and STAR are optional-if-empty on 0-read trimmed libraries)
         ch_expected_mqc_manifest = Channel.empty()
             .mix(ch_fastp_json.map { meta, f -> "fastp\tall_sections\t${meta.id}\t${f.name}\t1" })
-            .mix(BOWTIE2_ALIGN.out.log.map { meta, f -> "Bowtie 2 / HiSAT2\tall_sections\t${meta.id}\t${f.name}\t0" })
+            .mix(ch_bowtie2_log.map { meta, f -> "Bowtie 2 / HiSAT2\tall_sections\t${meta.id}\t${f.name}\t0" })
+            .mix(ch_star_log.map { meta, f -> "STAR\tSummaryLog\t${meta.id}\t${f.name}\t0" })
             .mix(NANOPLOT.out.txt.flatMap { meta, txt_files ->
                 def list_f = (txt_files instanceof List) ? txt_files : [ txt_files ]
                 list_f.collect { f -> "NanoStat\tall_sections\t${meta.id}\t${f.name}\t1" }

@@ -184,6 +184,7 @@ def compute_run_fingerprint(
     skip_multiqc: bool,
     extra_args: str,
     pipeline_dir: Path | None,
+    star_index: str = "",
 ) -> dict[str, object]:
     rows_sha = compute_sample_rows_sha256(rows)
     cfg = {
@@ -200,6 +201,8 @@ def compute_run_fingerprint(
         "extra_args": " ".join(extra_args.split()),
         "pipeline_rev": _git_rev(pipeline_dir),
     }
+    if star_index:
+        cfg["star_index"] = _file_identity(star_index)
     cfg_sha = hashlib.sha256(
         json.dumps(cfg, sort_keys=True, separators=(",", ":")).encode("utf-8")
     ).hexdigest()
@@ -341,6 +344,8 @@ def cmd_write_params_json(args: argparse.Namespace) -> int:
         params["gff"] = str(Path(args.gff).resolve())
     if args.bowtie2_index:
         params["bowtie2_index"] = str(Path(args.bowtie2_index).resolve())
+    if args.star_index:
+        params["star_index"] = str(Path(args.star_index).resolve())
     out = Path(args.out)
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(params, indent=2, sort_keys=True) + "\n", encoding="utf-8")
@@ -357,6 +362,7 @@ def cmd_fingerprint(args: argparse.Namespace) -> int:
         gtf=args.gtf or "",
         gff=args.gff or "",
         bowtie2_index=args.bowtie2_index or "",
+        star_index=args.star_index or "",
         profiles=args.profiles,
         save_bam=parse_bool(args.save_bam),
         write_cram=parse_bool(args.write_cram),
@@ -459,6 +465,7 @@ def main(argv: list[str] | None = None) -> int:
     p_prm.add_argument("--gtf", default="")
     p_prm.add_argument("--gff", default="")
     p_prm.add_argument("--bowtie2-index", default="")
+    p_prm.add_argument("--star-index", default="")
     p_prm.add_argument("--outdir", required=True)
     p_prm.add_argument("--save-bam", default="false")
     p_prm.add_argument("--write-cram", default="true")
@@ -473,6 +480,7 @@ def main(argv: list[str] | None = None) -> int:
     p_fp.add_argument("--gtf", default="")
     p_fp.add_argument("--gff", default="")
     p_fp.add_argument("--bowtie2-index", default="")
+    p_fp.add_argument("--star-index", default="")
     p_fp.add_argument("--profiles", required=True)
     p_fp.add_argument("--save-bam", default="false")
     p_fp.add_argument("--write-cram", default="true")

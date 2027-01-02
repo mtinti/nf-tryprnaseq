@@ -26,6 +26,8 @@ fn_clean_exts:
   - type: regex
     pattern: '\.bowtie2\.log$'
   - type: regex
+    pattern: '\.Log\.final\.out$'
+  - type: regex
     pattern: '\.picard_md\.metrics\.txt$'
   - type: regex
     pattern: '\.samtools_md\.json$'

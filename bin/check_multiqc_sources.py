@@ -16,6 +16,7 @@ EXPECTED_SUFFIXES: dict[tuple[str, str], str] = {
     ("Samtools", "stats"): ".stats",
     ("fastp", "all_sections"): ".fastp.json",
     ("Bowtie 2 / HiSAT2", "all_sections"): ".bowtie2.log",
+    ("STAR", "SummaryLog"): ".Log.final.out",
     ("Picard", "DuplicationMetrics"): ".picard_md.metrics.txt",
     ("Samtools", "markdup"): ".samtools_md.json",
     ("featureCounts", "all_sections"): "_all.featureCounts.tsv.summary",
