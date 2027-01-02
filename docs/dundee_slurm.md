@@ -10,7 +10,7 @@ The Dundee compute nodes provide fast **node-local `/tmp` scratch** (~380 GB on 
 cd /cluster/majf_lab/$USER/my_project
 mkdir -p logs/slurm sif_cache
 
-# 1) Pre-pull all 15 pinned Singularity images (~2.5 GB total)
+# 1) Pre-pull all 17 pinned Singularity images (~3.4 GB total)
 bash /path/to/nf-tryprnaseq/scripts/pull_containers.sh "$PWD/sif_cache"
 
 # 2) Pre-cache Nextflow plugins into a shared NXF_HOME (avoids concurrent plugin downloads)
@@ -27,7 +27,7 @@ python3 /path/to/nf-tryprnaseq/bin/convert_myrnaseq_csv.py \
 
 ## 2. Mode A — Single Slurm job (1–15 local samples)
 
-Runs the full cohort inside one Slurm allocation and emits merged `counts/`, `coverage/`, `cram/`, and `multiqc/multiqc_report.html` directly:
+Runs the full cohort inside one Slurm allocation and emits merged `counts/`, `coverage/`, `cram/`, and `multiqc/multiqc_report.html` directly. When a samplesheet contains more than one sample (`SLURM_CPUS_PER_TASK >= 10`), `submit_nextflow_slurm.sh` automatically reserves 2 CPUs (`TRYPRNASEQ_RESERVE_IO_CPUS=2`) so `DOWNLOAD_FASTQ`/`FASTP` for queued samples overlap cleanly with `BOWTIE2_ALIGN` (up to 48 threads on `hpc-ddu-gpu-[001-008]`, which have 48 physical cores / 96 SMT hardware threads):
 
 ```bash
 PIPELINE_DIR=/path/to/nf-tryprnaseq \

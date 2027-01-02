@@ -173,13 +173,29 @@ python3 "$PIPELINE_DIR/bin/cohort_utils.py" fingerprint \
     --pipeline-dir "$PIPELINE_DIR" \
     --out "$FP_JSON"
 
-# Acquire atomic per-sample lock (POSIX mkdir works identically on macOS, Linux, and GPFS)
+# Acquire atomic per-sample lock (POSIX mkdir works identically on macOS, Linux, and GPFS).
+# Never auto-steal an existing lock: if a prior job was hard-killed (SIGKILL) or a node
+# crashed, print owner forensics so an operator can confirm the job is gone and remove it.
 LOCK_TARGET="${LOCKS_DIR}/${SAMPLE}.lock"
+CUR_USER="${USER:-$(id -un)}"
 if ! mkdir "$LOCK_TARGET" 2>/dev/null; then
-    fail "Another active job holds lock for sample '${SAMPLE}' (${LOCK_TARGET}); refusing concurrent overwrite."
+    owner_info="unknown"
+    if [[ ! -s "$LOCK_TARGET/owner" ]]; then
+        sleep 1
+    fi
+    if [[ -s "$LOCK_TARGET/owner" ]]; then
+        owner_info="$(head -n 1 "$LOCK_TARGET/owner" 2>/dev/null || echo unknown)"
+    fi
+    echo "ERROR: Another active job holds lock for sample '${SAMPLE}' (${LOCK_TARGET}); refusing concurrent overwrite." >&2
+    echo "  Lock owner: ${owner_info}" >&2
+    echo "  If that job was hard-killed (SIGKILL) or its node crashed, confirm it is absent from squeue, then run:" >&2
+    echo "    rm -rf '${LOCK_TARGET}'" >&2
+    exit 1
 fi
 LOCK_DIR_HELD="$LOCK_TARGET"
-printf 'job=%s task=%s node=%s start=%s\n' "$ARRAY_JOB" "$SLURM_ARRAY_TASK_ID" "$(hostname)" "$(iso_now)" > "$LOCK_TARGET/owner"
+printf 'job=%s task=%s slurm_job_id=%s user=%s node=%s start=%s\n' \
+    "$ARRAY_JOB" "$SLURM_ARRAY_TASK_ID" "$SLURM_JOB_ID" "$CUR_USER" "$(hostname)" "$(iso_now)" > "$LOCK_TARGET/.owner.tmp"
+mv -f "$LOCK_TARGET/.owner.tmp" "$LOCK_TARGET/owner"
 
 # Check existing marker & published integrity under lock
 if [[ "$FORCE_RERUN" != "1" ]]; then

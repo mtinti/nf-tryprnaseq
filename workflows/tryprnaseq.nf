@@ -34,6 +34,9 @@ include { COUNTS_MERGE_TPM as COUNTS_MERGE_TPM_ALL         } from '../modules/lo
 include { COUNTS_MERGE_TPM as COUNTS_MERGE_TPM_UNIQUE      } from '../modules/local/counts_merge_tpm/main'
 include { BAMCOVERAGE_SAFE as BAMCOVERAGE_ALL              } from '../modules/local/bamcoverage_safe/main'
 include { BAMCOVERAGE_SAFE as BAMCOVERAGE_UNIQUE           } from '../modules/local/bamcoverage_safe/main'
+include { MOSDEPTH_COVERAGE                                } from '../modules/local/mosdepth_coverage/main'
+include { UCSC_BEDGRAPHTOBIGWIG as UCSC_BEDGRAPHTOBIGWIG_ALL    } from '../modules/local/ucsc_bedgraphtobigwig/main'
+include { UCSC_BEDGRAPHTOBIGWIG as UCSC_BEDGRAPHTOBIGWIG_UNIQUE } from '../modules/local/ucsc_bedgraphtobigwig/main'
 include { VERIFY_RUN_COMPLETENESS                          } from '../modules/local/verify_run_completeness/main'
 include { MULTIQC                                          } from '../modules/nf-core/multiqc/main'
 include { VERIFY_MULTIQC                                   } from '../modules/local/verify_multiqc/main'
@@ -160,42 +163,31 @@ workflow TRYPRNASEQ {
             [ meta, sorted_reads ]
         }
 
-    // Remote reads with expected MD5 are verified inline inside DOWNLOAD_FASTQ and emit
-    // the same per-lane *.md5.verified receipt (published to qc/md5) without re-reading the file.
-    // Local reads with expected MD5 go through CHECK_MD5 and join through the same receipt gate.
+    // DOWNLOAD_FASTQ verifies remote transfers inline (self-healing once on corrupt downloads),
+    // while CHECK_MD5 serves as the single authoritative verification gate & receipt publisher
+    // for all checksummed reads (local and remote) so cached downloads modified on -resume
+    // are always re-validated before trimming.
     ch_input_branched.local
+        .mix(ch_downloaded_reads)
         .branch { meta, reads ->
             has_md5 : meta.md5_1 || meta.md5_2
             no_md5  : true
         }
-        .set { ch_local_branched }
+        .set { ch_md5_branched }
 
     CHECK_MD5 (
-        ch_local_branched.has_md5.map { meta, reads ->
+        ch_md5_branched.has_md5.map { meta, reads ->
             def md5s = meta.single_end ? [ meta.md5_1 ?: '' ] : [ meta.md5_1 ?: '', meta.md5_2 ?: '' ]
             [ meta, reads, md5s ]
         }
     )
 
-    ch_downloaded_reads
-        .branch { meta, reads ->
-            has_md5 : meta.md5_1 || meta.md5_2
-            no_md5  : true
-        }
-        .set { ch_downloaded_branched }
-
-    ch_verified_local = ch_local_branched.has_md5
-        .join(CHECK_MD5.out.verified, failOnDuplicate: true)
+    ch_verified_reads = ch_md5_branched.has_md5
+        .join(CHECK_MD5.out.verified, failOnDuplicate: true, failOnMismatch: true)
         .map { meta, reads, _verified -> [ meta, reads ] }
 
-    ch_verified_remote = ch_downloaded_branched.has_md5
-        .join(DOWNLOAD_FASTQ.out.md5_verified, failOnDuplicate: true)
-        .map { meta, reads, _verified -> [ meta, reads ] }
-
-    ch_reads = ch_verified_local
-        .mix(ch_local_branched.no_md5)
-        .mix(ch_verified_remote)
-        .mix(ch_downloaded_branched.no_md5)
+    ch_reads = ch_verified_reads
+        .mix(ch_md5_branched.no_md5)
         .mix(ch_sra_reads)
 
     //
@@ -491,25 +483,49 @@ workflow TRYPRNASEQ {
     ch_bw_all_files  = Channel.value([])
     ch_bw_uniq_files = Channel.value([])
     if (!params.skip_coverage) {
-        BAMCOVERAGE_ALL (
-            ch_bam_bai,
-            ch_fasta_only,
-            ch_fai_only,
-            [ [], [] ]
-        )
-        ch_bw_all_files = BAMCOVERAGE_ALL.out.bigwig
-            .map { it[1] }
-            .toSortedList { a, b -> a.name <=> b.name }
+        if (params.coverage_tool == 'mosdepth') {
+            ch_mosdepth_in = ch_bam_bai.map { meta, bam, bai ->
+                def uniq_mapq = (meta.read_type == 'nanopore' && params.min_mapping_quality_nanopore != null)
+                    ? params.min_mapping_quality_nanopore
+                    : params.min_mapping_quality
+                tuple(meta, bam, bai, uniq_mapq)
+            }
+            MOSDEPTH_COVERAGE (
+                ch_mosdepth_in,
+                ch_fai_only,
+                params.coverage_bin_size,
+                params.coverage_normalize,
+                params.coverage_ignore_duplicates
+            )
+            UCSC_BEDGRAPHTOBIGWIG_ALL ( MOSDEPTH_COVERAGE.out.bedgraph_all )
+            UCSC_BEDGRAPHTOBIGWIG_UNIQUE ( MOSDEPTH_COVERAGE.out.bedgraph_unique )
+            ch_bw_all_files = UCSC_BEDGRAPHTOBIGWIG_ALL.out.bigwig
+                .map { it[1] }
+                .toSortedList { a, b -> a.name <=> b.name }
+            ch_bw_uniq_files = UCSC_BEDGRAPHTOBIGWIG_UNIQUE.out.bigwig
+                .map { it[1] }
+                .toSortedList { a, b -> a.name <=> b.name }
+        } else {
+            BAMCOVERAGE_ALL (
+                ch_bam_bai,
+                ch_fasta_only,
+                ch_fai_only,
+                [ [], [] ]
+            )
+            ch_bw_all_files = BAMCOVERAGE_ALL.out.bigwig
+                .map { it[1] }
+                .toSortedList { a, b -> a.name <=> b.name }
 
-        BAMCOVERAGE_UNIQUE (
-            ch_bam_bai,
-            ch_fasta_only,
-            ch_fai_only,
-            [ [], [] ]
-        )
-        ch_bw_uniq_files = BAMCOVERAGE_UNIQUE.out.bigwig
-            .map { it[1] }
-            .toSortedList { a, b -> a.name <=> b.name }
+            BAMCOVERAGE_UNIQUE (
+                ch_bam_bai,
+                ch_fasta_only,
+                ch_fai_only,
+                [ [], [] ]
+            )
+            ch_bw_uniq_files = BAMCOVERAGE_UNIQUE.out.bigwig
+                .map { it[1] }
+                .toSortedList { a, b -> a.name <=> b.name }
+        }
     }
 
     //

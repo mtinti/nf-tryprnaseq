@@ -154,22 +154,28 @@
                     "default": false,
                     "description": "Remove duplicates during duplicate marking (applied consistently to BAM, counts, and bigWigs; incompatible with --write_cram)."
                 },
+                "coverage_tool": {
+                    "type": "string",
+                    "default": "mosdepth",
+                    "enum": ["mosdepth", "deeptools"],
+                    "description": "BigWig coverage track backend: exact CIGAR aligned-base C/Nim 'mosdepth' + UCSC bedGraphToBigWig (default; scales all and unique tracks on the sample all-reads aligned-base denominator so unique <= all everywhere — on a different, read-length- and bin-size-dependent scale from deepTools read-count RPKM and not directly comparable on the same axis) or legacy Python 'deeptools' bamCoverage (used by myrnaseq_compat for byte-identical myRna-seq BigWigs)."
+                },
                 "coverage_ignore_duplicates": {
                     "type": "boolean",
                     "default": false,
-                    "description": "Opt-in --ignoreDuplicates flag for deepTools bamCoverage (for legacy myRna-seq bigWig parity when remove_duplicates is false)."
+                    "description": "Opt-in duplicate exclusion for coverage tracks (--ignoreDuplicates in deepTools / -F 1028 in mosdepth; for legacy myRna-seq bigWig parity when remove_duplicates is false)."
                 },
                 "coverage_bin_size": {
                     "type": "integer",
                     "default": 10,
                     "minimum": 1,
-                    "description": "Bin size (bp) for deepTools bamCoverage."
+                    "description": "Bin size (bp) for BigWig coverage tracks."
                 },
                 "coverage_normalize": {
                     "type": "string",
                     "default": "RPKM",
                     "enum": ["RPKM", "CPM", "BPM", "RPGC", "None"],
-                    "description": "Normalization method for deepTools bamCoverage."
+                    "description": "Normalization method for BigWig coverage tracks (RPGC requires --coverage_tool deeptools)."
                 },
                 "fail_on_zero_counts": {
                     "type": "boolean",

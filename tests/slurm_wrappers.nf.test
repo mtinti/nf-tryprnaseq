@@ -40,7 +40,7 @@ from pathlib import Path
 
 call_log = Path(os.environ["FAKE_NF_CALL_LOG"])
 with call_log.open("a", encoding="utf-8") as fh:
-    fh.write(json.dumps(sys.argv[1:]) + "\\n")
+    fh.write(json.dumps({"argv": sys.argv[1:], "reserve_io_cpus": os.environ.get("TRYPRNASEQ_RESERVE_IO_CPUS", "")}) + "\\n")
 
 if os.environ.get("FAKE_NF_FAIL") == "1":
     sys.stderr.write("Simulated Nextflow failure\\n")
@@ -210,11 +210,34 @@ base_env.update({
 # 1) Single-job wrapper with RELATIVE OUTDIR + INPUT -> persists in submit_cwd/single_out after cleanup!
 e1 = base_env.copy()
 e1["OUTDIR"] = "single_out"
+e1["SLURM_CPUS_PER_TASK"] = "32"
+e1.pop("TRYPRNASEQ_RESERVE_IO_CPUS", None)
 r1 = subprocess.run(["bash", str(repo / "scripts/submit_nextflow_slurm.sh")], cwd=submit_dir, env=e1, capture_output=True, text=True)
 assert r1.returncode == 0, f"Single wrapper failed:\\n{r1.stdout}\\n{r1.stderr}"
 assert (submit_dir / "single_out/counts/all_counts_matrix.tsv").is_file()
 assert (submit_dir / "single_out/cram/S1.cram").is_file()
 assert not (scratch / "tryprnaseq_9001").exists(), "JOBTMP was not cleaned up"
+call1 = json.loads(call_log.read_text(encoding="utf-8").splitlines()[-1])
+assert call1["reserve_io_cpus"] == "", f"Single-sample job should not reserve IO CPUs: {call1}"
+
+# 1b) Multi-sample single-job wrapper auto-sets TRYPRNASEQ_RESERVE_IO_CPUS=2 for download overlap
+sheet_multi = submit_dir / "samples_multi.csv"
+sheet_multi.write_text(
+    f"sample,fastq_1,fastq_2,read_type,strandedness,md5_1,md5_2\\n"
+    f"S1,{fq1},,single,forward,,\\n"
+    f"S2,{fq2},,single,forward,,\\n",
+    encoding="utf-8",
+)
+e1b = base_env.copy()
+e1b["SLURM_JOB_ID"] = "90012"
+e1b["SLURM_CPUS_PER_TASK"] = "32"
+e1b["INPUT"] = "samples_multi.csv"
+e1b["OUTDIR"] = "multi_out"
+e1b.pop("TRYPRNASEQ_RESERVE_IO_CPUS", None)
+r1b = subprocess.run(["bash", str(repo / "scripts/submit_nextflow_slurm.sh")], cwd=submit_dir, env=e1b, capture_output=True, text=True)
+assert r1b.returncode == 0, f"Multi-sample single wrapper failed:\\n{r1b.stdout}\\n{r1b.stderr}"
+call1b = json.loads(call_log.read_text(encoding="utf-8").splitlines()[-1])
+assert call1b["reserve_io_cpus"] == "2", f"Expected TRYPRNASEQ_RESERVE_IO_CPUS=2 for multi-sample job: {call1b}"
 
 # 2) Array wrapper with RELATIVE OUTROOT -> persists in submit_cwd/cohort_out/per_sample/S1 + v2 marker!
 e2 = base_env.copy()
@@ -228,7 +251,7 @@ marker = json.loads((s1_out / ".verified_ok").read_text(encoding="utf-8"))
 assert marker["schema_version"] == 2 and marker["sample"] == "S1"
 assert not (submit_dir / "cohort_out/.locks/S1.lock").exists()
 calls_after_2 = len(call_log.read_text(encoding="utf-8").splitlines())
-assert calls_after_2 == 2
+assert calls_after_2 == 3
 
 # 3) Unchanged retry -> SKIP without calling fake_nextflow again!
 e3 = e2.copy()
@@ -237,12 +260,20 @@ r3 = subprocess.run(["bash", str(repo / "scripts/submit_nextflow_slurm_array.sh"
 assert r3.returncode == 0 and "SKIP" in r3.stdout, f"Expected SKIP:\\n{r3.stdout}\\n{r3.stderr}"
 assert len(call_log.read_text(encoding="utf-8").splitlines()) == calls_after_2
 
-# 4) Active lock refuses concurrent overwrite!
+# 4) Existing lock ALWAYS refuses concurrent overwrite and prints owner + manual cleanup hint (never auto-steals)!
 lock_dir = submit_dir / "cohort_out/.locks/S1.lock"
 lock_dir.mkdir(parents=True)
 r_lock = subprocess.run(["bash", str(repo / "scripts/submit_nextflow_slurm_array.sh")], cwd=submit_dir, env=e3, capture_output=True, text=True)
-assert r_lock.returncode != 0 and "holds lock" in r_lock.stderr
-lock_dir.rmdir()
+assert r_lock.returncode != 0 and "holds lock" in r_lock.stderr and "rm -rf" in r_lock.stderr
+
+# 4b) Even with owner metadata present, lock is refused strictly and owner info is surfaced cleanly
+(lock_dir / "owner").write_text(
+    "job=8888 task=1 slurm_job_id=888801 user=test node=node01 start=2027-01-01T00:00:00Z\\n",
+    encoding="utf-8",
+)
+r_lock_owner = subprocess.run(["bash", str(repo / "scripts/submit_nextflow_slurm_array.sh")], cwd=submit_dir, env=e3, capture_output=True, text=True)
+assert r_lock_owner.returncode != 0 and "holds lock" in r_lock_owner.stderr and "job=8888 task=1" in r_lock_owner.stderr
+shutil.rmtree(lock_dir)
 
 # 5) Failed FORCE_RERUN preserves previous good S1 output via staging!
 e5 = e2.copy()
@@ -367,6 +398,11 @@ for must_have in [
     "process.'withName:.*:FASTP|.*:FASTP_COMPAT'.cpus",
     "process.'withName:.*:SAMTOOLS_MARKDUP'.cpus",
     "process.'withName:.*:CRAM_ARCHIVE'.cpus",
+    "process.'withName:.*:BAMCOVERAGE_ALL|.*:BAMCOVERAGE_UNIQUE|.*:MOSDEPTH_COVERAGE'.cpus",
+    "process.'withName:.*:UCSC_BEDGRAPHTOBIGWIG_ALL|.*:UCSC_BEDGRAPHTOBIGWIG_UNIQUE'.cpus",
+    "process.'withName:MOSDEPTH_COVERAGE'.publishDir",
+    "process.'withName:UCSC_BEDGRAPHTOBIGWIG_ALL'.publishDir",
+    "process.'withName:UCSC_BEDGRAPHTOBIGWIG_UNIQUE'.publishDir",
     "process.'withName:.*:DOWNLOAD_FASTQ'.maxRetries = 3",
     "process.'withName:.*:SRATOOLS_PREFETCH'.maxRetries = 3",
 ]:

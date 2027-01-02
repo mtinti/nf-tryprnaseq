@@ -78,7 +78,6 @@ nextflow_process {
             def outFiles = process.out.reads.get(0)[1].sort { path(it).fileName.toString() }
             assert path(outFiles[0]).md5 == path("${projectDir}/tests/testdata/reads/pe_rev_R1.fastq.gz").md5
             assert path(outFiles[1]).md5 == path("${projectDir}/tests/testdata/reads/pe_rev_R2.fastq.gz").md5
-            assert process.out.md5_verified.size() == 0
         }
     }
 
@@ -137,7 +136,7 @@ nextflow_process {
         }
     }
 
-    test("Inline MD5 mismatch on first download discards corrupt file, self-heals on retry, and emits verified receipt") {
+    test("Inline MD5 mismatch on first download discards corrupt file and self-heals on retry") {
 
         when {
             params {
@@ -179,11 +178,7 @@ nextflow_process {
         then {
             assert process.success
             def outFile = process.out.reads.get(0)[1]
-            def rawMd5  = java.security.MessageDigest.getInstance('MD5').digest(file("${projectDir}/tests/testdata/reads/se_fwd.fastq.gz").bytes).encodeHex().toString()
             assert path(outFile).md5 == path("${projectDir}/tests/testdata/reads/se_fwd.fastq.gz").md5
-            assert process.out.md5_verified.size() == 1
-            def receiptText = path(process.out.md5_verified.get(0)[1]).text.trim()
-            assert receiptText == "HTTP_MD5_HEAL.fastq.gz\t${rawMd5}\tOK"
         }
     }
 

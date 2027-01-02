@@ -1,0 +1,121 @@
+nextflow_pipeline {
+
+    name "Test CHECK_MD5 re-validates modified cached remote downloads on -resume"
+    script "../main.nf"
+    tag "pipeline"
+    tag "ci"
+
+    test("Mutating a cached DOWNLOAD_FASTQ output fails in CHECK_MD5 before FASTP on -resume") {
+
+        setup {
+            def srcFile  = file("${projectDir}/tests/testdata/reads/se_fwd.fastq.gz")
+            def srcBytes = srcFile.bytes
+            def expMd5   = java.security.MessageDigest.getInstance('MD5').digest(srcBytes).encodeHex().toString()
+            def srv = com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress('0.0.0.0', 0), 0)
+            srv.setExecutor(java.util.concurrent.Executors.newSingleThreadExecutor { r ->
+                def t = new Thread(r)
+                t.daemon = true
+                t
+            })
+            srv.createContext('/se_fwd.fastq.gz', { ex ->
+                ex.sendResponseHeaders(200, srcBytes.length)
+                ex.responseBody.write(srcBytes)
+                ex.responseBody.close()
+            })
+            srv.start()
+            // Keep server alive until JVM exits (process test ends cleanly right after resume check)
+            Runtime.runtime.addShutdownHook(new Thread({ srv.stop(0) }))
+            def port  = srv.address.port
+            def isMac = System.getProperty('os.name').toLowerCase().contains('mac')
+            def host  = isMac ? 'host.docker.internal' : '172.17.0.1'
+            def sheet = file("$outputDir/http_md5.csv")
+            sheet.parentFile.mkdirs()
+            sheet.text = [
+                "sample,fastq_1,fastq_2,read_type,strandedness,md5_1,md5_2,library",
+                "HTTP_MD5,http://${host}:${port}/se_fwd.fastq.gz,,single,forward,${expMd5},,lib1"
+            ].join('\n') + '\n'
+        }
+
+        when {
+            params {
+                outdir        = "$outputDir/fresh"
+                input         = "$outputDir/http_md5.csv"
+                fasta         = "${projectDir}/tests/testdata/genome/genome.fa"
+                gtf           = "${projectDir}/tests/testdata/genome/annotation.gtf"
+                gff           = null
+                write_cram    = false
+                skip_coverage = true
+                skip_multiqc  = true
+            }
+        }
+
+        then {
+            assert workflow.success
+            def tasks = workflow.trace.tasks().collect { it.name }
+            assert tasks.any { it.contains('DOWNLOAD_FASTQ') }
+            assert tasks.any { it.contains('CHECK_MD5') }
+            assert file("$outputDir/fresh/qc/md5/HTTP_MD5.md5.verified").exists()
+
+            // Locate the cached DOWNLOAD_FASTQ output file in nf-test's workDir
+            def launchDir = file("$outputDir").parentFile
+            def nfWorkDir = new File(launchDir, "work")
+            File cachedFq = null
+            nfWorkDir.eachFileRecurse { f ->
+                if (f.name == 'HTTP_MD5.fastq.gz' && !java.nio.file.Files.isSymbolicLink(f.toPath())) {
+                    def cmdSh = new File(f.parentFile, '.command.sh')
+                    if (cmdSh.isFile() && cmdSh.text.contains('download_one')) {
+                        cachedFq = f
+                    }
+                }
+            }
+            assert cachedFq != null && cachedFq.isFile() : "Could not locate cached DOWNLOAD_FASTQ output in ${nfWorkDir}"
+
+            // Flip 1 byte in-place while preserving the EXACT byte size and original mtime
+            // (proves CHECK_MD5 cache=false catches metadata-invisible corruption before FASTP).
+            def origMtime = cachedFq.lastModified()
+            byte[] mutatedBytes = cachedFq.bytes
+            mutatedBytes[mutatedBytes.length - 1] = (byte) (mutatedBytes[mutatedBytes.length - 1] ^ 0xFF)
+            cachedFq.bytes = mutatedBytes
+            assert cachedFq.setLastModified(origMtime)
+
+            // Re-run with -resume: DOWNLOAD_FASTQ stays cached, CHECK_MD5 must re-run and fail BEFORE FASTP
+            def isArm = System.getProperty('os.arch').toLowerCase().contains('aarch64') ||
+                        System.getProperty('os.arch').toLowerCase().contains('arm')
+            def prof  = isArm ? 'test,docker,arm' : 'test,docker'
+            def traceFile = new File("$outputDir/resume_trace.tsv")
+            def pb = new ProcessBuilder([
+                'nextflow', 'run', "${projectDir}/main.nf",
+                '-resume',
+                '-profile', prof,
+                '-work-dir', nfWorkDir.absolutePath,
+                '-with-trace', traceFile.absolutePath,
+                '--input', "$outputDir/http_md5.csv",
+                '--fasta', "${projectDir}/tests/testdata/genome/genome.fa",
+                '--gtf', "${projectDir}/tests/testdata/genome/annotation.gtf",
+                '--outdir', "$outputDir/resumed",
+                '--write_cram', 'false',
+                '--skip_coverage', 'true',
+                '--skip_multiqc', 'true'
+            ].collect { it.toString() })
+            pb.directory(launchDir)
+            pb.environment().put('NXF_ANSI_LOG', 'false')
+            pb.redirectErrorStream(true)
+            def proc = pb.start()
+            def out  = proc.inputStream.text
+            def rc   = proc.waitFor()
+
+            assert rc != 0 : "Expected -resume with mutated cached FASTQ to fail in CHECK_MD5, but exited 0:\n${out}"
+            assert out.contains('CHECK_MD5') : "Expected CHECK_MD5 failure in resumed output:\n${out}"
+            assert traceFile.isFile() : "Missing resume trace file:\n${out}"
+            def traceRows = traceFile.readLines().drop(1).collect { it.split('\t') }
+            def dlRow   = traceRows.find { it[3].contains('DOWNLOAD_FASTQ') }
+            def md5Row  = traceRows.find { it[3].contains('CHECK_MD5') }
+            def fpRow   = traceRows.find { it[3].contains('FASTP') }
+            assertAll(
+                { assert dlRow != null && dlRow[4] == 'CACHED' },
+                { assert md5Row != null && md5Row[4] == 'FAILED' },
+                { assert fpRow == null }
+            )
+        }
+    }
+}

@@ -32,21 +32,23 @@ process SAMTOOLS_MARKDUP {
     def bam_list   = (bams instanceof List) ? bams : [ bams ]
     def bam_quoted = bam_list.collect { "'${it}'" }.join(' ')
     def is_se      = meta.single_end ? true : false
-    // Partition extra samtools threads (-@ N means N extra threads beyond 1 main thread)
-    // across concurrent pipe stages so total active threads stay within task.cpus.
+    // Bounded phase-aware thread partitioning across the samtools sort barrier:
+    // Phase A (input -> sort): fixmate + sort run concurrently while markdup waits for EOF.
+    // Phase B (sort merge -> markdup): fixmate has exited while sort drains into markdup.
+    // Keeping (t_fm + t_sort) and (t_sort + t_md) <= max(0, total_cpus - 2) guarantees a hard
+    // thread ceiling <= task.cpus even during a disk-spilling sort merge.
     def total_cpus = Math.max(1, task.cpus as int)
+    def budget     = Math.max(0, total_cpus - 2)
     def t_fm       = 0
     def t_sort     = 0
     def t_md       = 0
     if (is_se) {
-        def extra = Math.max(0, total_cpus - 2)
-        t_sort    = Math.max(0, (extra * 0.55).intValue())
-        t_md      = Math.max(0, extra - t_sort)
+        t_sort = Math.min(8, (budget / 2).intValue())
+        t_md   = Math.max(0, budget - t_sort)
     } else {
-        def extra = Math.max(0, total_cpus - 3)
-        t_fm      = Math.min(3, (extra * 0.20).intValue())
-        t_sort    = Math.max(0, ((extra - t_fm) * 0.55).intValue())
-        t_md      = Math.max(0, extra - t_fm - t_sort)
+        t_fm   = Math.min(4, Math.max(0, (budget * 0.25).intValue()))
+        t_sort = Math.min(8, Math.max(0, ((budget - t_fm) * 0.5).intValue()))
+        t_md   = Math.max(0, budget - t_sort)
     }
     def t_merge    = Math.max(0, total_cpus - 1)
     // Allocate up to 45% of task memory across all active samtools sort threads (t_sort + 1)
@@ -55,6 +57,11 @@ process SAMTOOLS_MARKDUP {
     def is_se_flag = is_se ? '1' : '0'
     """
     set -euo pipefail
+
+    # Keep all intermediate per-library files in a task-local subdirectory so sample IDs
+    # (such as 'lib_0') can never collide with temporary BAM/JSON/list names.
+    TMP_LIB_DIR="tmp_libs"
+    mkdir -p "\${TMP_LIB_DIR}"
 
     run_library_pipe() {
         local out_bam="\$1"
@@ -79,27 +86,27 @@ process SAMTOOLS_MARKDUP {
                 for b in "\${group_bams[@]}"; do
                     samtools view -H "\$b" | grep '^@RG' || true
                 done
-            } | awk '!seen[\$0]++' > "merged_header_\${tmp_tag}.sam"
+            } | awk '!seen[\$0]++' > "\${TMP_LIB_DIR}/merged_header_\${tmp_tag}.sam"
 
             if [ "${is_se_flag}" = "1" ]; then
-                samtools cat -h "merged_header_\${tmp_tag}.sam" "\${group_bams[@]}" \\
-                    | samtools sort -u -@ ${t_sort} -m ${sort_mem}M -T "sort_\${tmp_tag}" - \\
-                    | samtools markdup "\${md_args[@]+"\${md_args[@]}"}" "\${fmt_args[@]+"\${fmt_args[@]}"}" --json -s -f "\${out_json}" -@ ${t_md} -T "md_\${tmp_tag}" "\${idx_args[@]+"\${idx_args[@]}"}" - "\${target}"
+                samtools cat -h "\${TMP_LIB_DIR}/merged_header_\${tmp_tag}.sam" "\${group_bams[@]}" \\
+                    | samtools sort -u -@ ${t_sort} -m ${sort_mem}M -T "\${TMP_LIB_DIR}/sort_\${tmp_tag}" - \\
+                    | samtools markdup "\${md_args[@]+"\${md_args[@]}"}" "\${fmt_args[@]+"\${fmt_args[@]}"}" --json -s -f "\${out_json}" -@ ${t_md} -T "\${TMP_LIB_DIR}/md_\${tmp_tag}" "\${idx_args[@]+"\${idx_args[@]}"}" - "\${target}"
             else
-                samtools cat -h "merged_header_\${tmp_tag}.sam" "\${group_bams[@]}" \\
+                samtools cat -h "\${TMP_LIB_DIR}/merged_header_\${tmp_tag}.sam" "\${group_bams[@]}" \\
                     | samtools fixmate -m -u -@ ${t_fm} - - \\
-                    | samtools sort -u -@ ${t_sort} -m ${sort_mem}M -T "sort_\${tmp_tag}" - \\
-                    | samtools markdup "\${md_args[@]+"\${md_args[@]}"}" "\${fmt_args[@]+"\${fmt_args[@]}"}" --json -s -f "\${out_json}" -@ ${t_md} -T "md_\${tmp_tag}" "\${idx_args[@]+"\${idx_args[@]}"}" - "\${target}"
+                    | samtools sort -u -@ ${t_sort} -m ${sort_mem}M -T "\${TMP_LIB_DIR}/sort_\${tmp_tag}" - \\
+                    | samtools markdup "\${md_args[@]+"\${md_args[@]}"}" "\${fmt_args[@]+"\${fmt_args[@]}"}" --json -s -f "\${out_json}" -@ ${t_md} -T "\${TMP_LIB_DIR}/md_\${tmp_tag}" "\${idx_args[@]+"\${idx_args[@]}"}" - "\${target}"
             fi
-            rm -f "merged_header_\${tmp_tag}.sam"
+            rm -f "\${TMP_LIB_DIR}/merged_header_\${tmp_tag}.sam"
         else
             if [ "${is_se_flag}" = "1" ]; then
-                samtools sort -u -@ ${t_sort} -m ${sort_mem}M -T "sort_\${tmp_tag}" "\${group_bams[0]}" \\
-                    | samtools markdup "\${md_args[@]+"\${md_args[@]}"}" "\${fmt_args[@]+"\${fmt_args[@]}"}" --json -s -f "\${out_json}" -@ ${t_md} -T "md_\${tmp_tag}" "\${idx_args[@]+"\${idx_args[@]}"}" - "\${target}"
+                samtools sort -u -@ ${t_sort} -m ${sort_mem}M -T "\${TMP_LIB_DIR}/sort_\${tmp_tag}" "\${group_bams[0]}" \\
+                    | samtools markdup "\${md_args[@]+"\${md_args[@]}"}" "\${fmt_args[@]+"\${fmt_args[@]}"}" --json -s -f "\${out_json}" -@ ${t_md} -T "\${TMP_LIB_DIR}/md_\${tmp_tag}" "\${idx_args[@]+"\${idx_args[@]}"}" - "\${target}"
             else
                 samtools fixmate -m -u -@ ${t_fm} "\${group_bams[0]}" - \\
-                    | samtools sort -u -@ ${t_sort} -m ${sort_mem}M -T "sort_\${tmp_tag}" - \\
-                    | samtools markdup "\${md_args[@]+"\${md_args[@]}"}" "\${fmt_args[@]+"\${fmt_args[@]}"}" --json -s -f "\${out_json}" -@ ${t_md} -T "md_\${tmp_tag}" "\${idx_args[@]+"\${idx_args[@]}"}" - "\${target}"
+                    | samtools sort -u -@ ${t_sort} -m ${sort_mem}M -T "\${TMP_LIB_DIR}/sort_\${tmp_tag}" - \\
+                    | samtools markdup "\${md_args[@]+"\${md_args[@]}"}" "\${fmt_args[@]+"\${fmt_args[@]}"}" --json -s -f "\${out_json}" -@ ${t_md} -T "\${TMP_LIB_DIR}/md_\${tmp_tag}" "\${idx_args[@]+"\${idx_args[@]}"}" - "\${target}"
             fi
         fi
     }
@@ -136,9 +143,9 @@ process SAMTOOLS_MARKDUP {
         if [ -z "\$found_idx" ]; then
             found_idx="\${#lb_order[@]}"
             lb_order+=( "\$lb" )
-            printf '%s\\n' "\$b" > "lb_group_\${found_idx}.list"
+            printf '%s\\n' "\$b" > "\${TMP_LIB_DIR}/lb_group_\${found_idx}.list"
         else
-            printf '%s\\n' "\$b" >> "lb_group_\${found_idx}.list"
+            printf '%s\\n' "\$b" >> "\${TMP_LIB_DIR}/lb_group_\${found_idx}.list"
         fi
     done
 
@@ -160,9 +167,9 @@ process SAMTOOLS_MARKDUP {
             grp_bams=()
             while IFS= read -r line; do
                 [ -n "\$line" ] && grp_bams+=( "\$line" )
-            done < "lb_group_\${idx}.list"
-            lib_bam="lib_\${idx}.samtools_md.bam"
-            lib_json="lib_\${idx}.samtools_md.json"
+            done < "\${TMP_LIB_DIR}/lb_group_\${idx}.list"
+            lib_bam="\${TMP_LIB_DIR}/lib_\${idx}.samtools_md.bam"
+            lib_json="\${TMP_LIB_DIR}/lib_\${idx}.samtools_md.json"
             run_library_pipe \\
                 "\${lib_bam}" \\
                 "" \\
@@ -208,10 +215,8 @@ process SAMTOOLS_MARKDUP {
             }
             print "}\\n";
         ' "\${lib_jsons[@]}" > "${prefix}.samtools_md.json"
-
-        rm -f "\${lib_bams[@]}" "\${lib_jsons[@]}"
     fi
-    rm -f lb_group_*.list
+    rm -rf "\${TMP_LIB_DIR}"
     """
 
     stub:

@@ -12,7 +12,6 @@ process DOWNLOAD_FASTQ {
 
     output:
     tuple val(meta), path("${prefix}*.fastq.gz")      , emit: reads
-    tuple val(meta), path("${prefix}.md5.verified")   , optional: true, emit: md5_verified
     tuple val("${task.process}"), val('curl'), eval("curl --version | sed '1!d;s/curl //;s/ .*//'"), topic: versions, emit: versions_curl
 
     when:
@@ -23,14 +22,11 @@ process DOWNLOAD_FASTQ {
     def url_list = (urls instanceof List) ? urls : [ urls ]
     def md5_1    = (meta.md5_1 ?: '').toString().trim().toLowerCase()
     def md5_2    = (meta.md5_2 ?: '').toString().trim().toLowerCase()
-    def has_md5  = (md5_1 || md5_2) ? true : false
-    def receipt  = has_md5 ? "${prefix}.md5.verified" : ''
     def dl_fn = '''
     download_one() {
         local url="$1"
         local dest="$2"
         local expected_md5="${3:-}"
-        local receipt_file="${4:-}"
         local part="${dest}.part"
         local max_tries=8
         local max_md5_tries=2
@@ -80,13 +76,6 @@ process DOWNLOAD_FASTQ {
                     fi
                     rm -f "${part}.err"
                     mv "$part" "$dest"
-                    if [ -n "$receipt_file" ]; then
-                        if [ -n "$expected_md5" ]; then
-                            printf '%s\\t%s\\tOK\\n' "$dest" "$expected_md5" >> "$receipt_file"
-                        else
-                            printf '%s\\tNONE\\tSKIPPED\\n' "$dest" >> "$receipt_file"
-                        fi
-                    fi
                     return 0
                 fi
                 local err_snippet=""
@@ -123,14 +112,13 @@ process DOWNLOAD_FASTQ {
         done
     }
     '''
-    def init_receipt = has_md5 ? ": > \"${receipt}\"" : ""
+    def init_noop = ""
     if (meta.single_end) {
         def u1 = url_list[0].toString()
         """
         set -euo pipefail
         ${dl_fn}
-        ${init_receipt}
-        download_one "${u1}" "${prefix}.fastq.gz" "${md5_1}" "${receipt}"
+        download_one "${u1}" "${prefix}.fastq.gz" "${md5_1}"
         """
     } else {
         def u1 = url_list[0].toString()
@@ -138,25 +126,20 @@ process DOWNLOAD_FASTQ {
         """
         set -euo pipefail
         ${dl_fn}
-        ${init_receipt}
-        download_one "${u1}" "${prefix}_R1.fastq.gz" "${md5_1}" "${receipt}"
-        download_one "${u2}" "${prefix}_R2.fastq.gz" "${md5_2}" "${receipt}"
+        download_one "${u1}" "${prefix}_R1.fastq.gz" "${md5_1}"
+        download_one "${u2}" "${prefix}_R2.fastq.gz" "${md5_2}"
         """
     }
 
     stub:
     prefix = task.ext.prefix ?: "${meta.id}"
-    def has_md5 = ((meta.md5_1 ?: '').toString().trim() || (meta.md5_2 ?: '').toString().trim()) ? true : false
-    def stub_receipt = has_md5 ? "touch \"${prefix}.md5.verified\"" : ""
     if (meta.single_end) {
         """
         touch "${prefix}.fastq.gz"
-        ${stub_receipt}
         """
     } else {
         """
         touch "${prefix}_R1.fastq.gz" "${prefix}_R2.fastq.gz"
-        ${stub_receipt}
         """
     }
 }

@@ -39,6 +39,8 @@ nextflow_pipeline {
             "SAME,${readsDir}/pe_lane2_R1.fastq.gz,${readsDir}/pe_lane2_R2.fastq.gz,paired,reverse,,,libA",
             "DISTINCT,${readsDir}/pe_lane1_R1.fastq.gz,${readsDir}/pe_lane1_R2.fastq.gz,paired,reverse,,,libA",
             "DISTINCT,${readsDir}/pe_lane2_R1.fastq.gz,${readsDir}/pe_lane2_R2.fastq.gz,paired,reverse,,,libB",
+            "lib_0,${readsDir}/pe_lane1_R1.fastq.gz,${readsDir}/pe_lane1_R2.fastq.gz,paired,reverse,,,libA",
+            "lib_0,${readsDir}/pe_lane2_R1.fastq.gz,${readsDir}/pe_lane2_R2.fastq.gz,paired,reverse,,,libB",
             "SE_SAME,${seL1.absolutePath},,single,forward,,,seLibA",
             "SE_SAME,${seL2.absolutePath},,single,forward,,,seLibA",
             "SE_DISTINCT,${seL1.absolutePath},,single,forward,,,seLibA",
@@ -74,29 +76,33 @@ nextflow_pipeline {
             def tasks = workflow.trace.tasks().collect { it.name }
 
             def distinctJson = new groovy.json.JsonSlurper().parse(file("$outputDir/qc/markduplicates/DISTINCT.samtools_md.json"))
+            def lib0Json     = new groovy.json.JsonSlurper().parse(file("$outputDir/qc/markduplicates/lib_0.samtools_md.json"))
             def seDistJson   = new groovy.json.JsonSlurper().parse(file("$outputDir/qc/markduplicates/SE_DISTINCT.samtools_md.json"))
             def mqcMdTxt     = file("$outputDir/multiqc/multiqc_data/multiqc_samtools_markdup.txt").text
 
             assertAll(
                 { assert tasks.any { it.contains('SAMTOOLS_MARKDUP') } },
                 { assert !tasks.any { it.contains('PICARD_MARKDUPLICATES') } },
-                // Paired-end: matches Picard on both shared-library and distinct-library samples
+                // Paired-end: matches Picard on both shared-library and distinct-library samples (including sample ID 'lib_0')
                 { assert sumCounts(allC['SAME'])     == 75L },
                 { assert sumCounts(uniC['SAME'])     == 60L },
                 { assert sumCounts(allC['DISTINCT']) == 79L },
                 { assert sumCounts(uniC['DISTINCT']) == 62L },
+                { assert sumCounts(allC['lib_0'])    == 79L },
+                { assert sumCounts(uniC['lib_0'])    == 62L },
                 // Single-end: two identical lanes in distinct libraries retain 2x counts vs shared library
                 { assert sumCounts(allC['SE_SAME']) > 0L },
                 { assert sumCounts(allC['SE_DISTINCT']) == 2L * sumCounts(allC['SE_SAME']) },
                 { assert sumCounts(uniC['SE_DISTINCT']) == 2L * sumCounts(uniC['SE_SAME']) },
                 // Aggregated multi-library JSON stats are valid and ingested by MultiQC
                 { assert distinctJson['COMMAND'].toString().contains('aggregated across 2 libraries') },
+                { assert lib0Json['COMMAND'].toString().contains('aggregated across 2 libraries') },
                 { assert seDistJson['COMMAND'].toString().contains('aggregated across 2 libraries') },
                 { assert (distinctJson['READ'] as long) > 0L && (distinctJson['WRITTEN'] as long) > 0L },
                 { assert file("$outputDir/multiqc/multiqc_report.html").size() > 0 },
                 { assert file("$outputDir/pipeline_info/expected_multiqc_sources.tsv").size() > 0 },
                 {
-                    ['SAME', 'DISTINCT', 'SE_SAME', 'SE_DISTINCT'].each { s ->
+                    ['SAME', 'DISTINCT', 'lib_0', 'SE_SAME', 'SE_DISTINCT'].each { s ->
                         assert mqcMdTxt.contains(s)
                     }
                 }

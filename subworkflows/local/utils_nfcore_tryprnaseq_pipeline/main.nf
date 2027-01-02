@@ -55,6 +55,9 @@ workflow PIPELINE_INITIALISATION {
     if (params.remove_duplicates && params.skip_markduplicates) {
         error("--remove_duplicates true cannot be combined with --skip_markduplicates true.")
     }
+    if (!params.skip_coverage && params.coverage_tool == 'mosdepth' && params.coverage_normalize == 'RPGC') {
+        error("--coverage_normalize RPGC is not supported with --coverage_tool mosdepth; use RPKM, CPM, BPM, None, or pass --coverage_tool deeptools.")
+    }
     if (params.publish_dir_mode == 'move') {
         error("--publish_dir_mode 'move' is not supported because downstream tasks read published intermediate outputs; use 'copy' or 'symlink'.")
     }
