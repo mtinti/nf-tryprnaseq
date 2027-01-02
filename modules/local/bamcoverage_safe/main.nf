@@ -81,8 +81,8 @@ bw.close()
 PY
     }
 
-    # Explicit samtools precheck under set -e: corrupt/truncated BAMs fail here immediately.
-    usable_reads=\$(samtools view -c -F ${exclude_flag} -q ${min_mapq} "${input_out}")
+    # Explicit multi-threaded samtools precheck under set -e: corrupt/truncated BAMs fail here immediately.
+    usable_reads=\$(samtools view -@ ${task.cpus} -c -F ${exclude_flag} -q ${min_mapq} "${input_out}")
 
     if [ "${extension}" = "bigWig" ] && [ "\$usable_reads" -eq 0 ]; then
         echo "INFO: 0 qualifying mapped alignments (exclude_flag=${exclude_flag}, MAPQ >= ${min_mapq}); writing all-zero BigWig." >&2

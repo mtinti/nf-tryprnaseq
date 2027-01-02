@@ -83,14 +83,15 @@
 
 set -uo pipefail
 
-CRAM="" BAM="" LAYOUT="" REPORT="" MD5_FILE="" SEQUENCES="" BAM_MD5_FILE="" SAMPLES_FILE="" THREADS=1
+CRAM="" BAM="" LAYOUT="" REPORT="" MD5_FILE="" SEQUENCES="" BAM_MD5_FILE="" SAMPLES_FILE="" THREADS=1 IMMUTABLE_BAM=false
 REFERENCES=() FASTQ_1=() FASTQ_2=() SAMPLE_LINES=()
-while getopts "c:a:r:l:1:2:o:m:s:b:n:i:t:" option; do
+while getopts "c:a:r:l:1:2:o:m:s:b:n:i:t:I" option; do
     case "$option" in
         c) CRAM=$OPTARG ;; a) BAM=$OPTARG ;; r) REFERENCES+=("$OPTARG") ;; l) LAYOUT=$OPTARG ;;
         1) FASTQ_1+=("$OPTARG") ;; 2) FASTQ_2+=("$OPTARG") ;;
         o) REPORT=$OPTARG ;; m) MD5_FILE=$OPTARG ;; s) SEQUENCES=$OPTARG ;; b) BAM_MD5_FILE=$OPTARG ;;
         n) SAMPLES_FILE=$OPTARG ;; i) SAMPLE_LINES+=("$OPTARG") ;; t) THREADS=$OPTARG ;;
+        I) IMMUTABLE_BAM=true ;;
         *) exit 2 ;;
     esac
 done
@@ -146,10 +147,12 @@ file_md5() {
 is_md5() { [[ ${#1} == 32 && "$1" != *[!0-9a-f]* ]]; }
 # md5 sum of the first nine fields of every record that samtools view prints, in file order.
 #   alignment_fields <threads> <file for the messages of samtools> <options and file for samtools view>
+# Uses --keep-tag Zz to skip formatting auxiliary tags (fields 12+) before cut -f1-9, yielding
+# the exact same 9-field MD5 while avoiding unnecessary text serialization.
 alignment_fields() {
     local t=$1 messages=$2
     shift 2
-    samtools view -@ "$t" "$@" 2> "$messages" | cut -f1-9 | if command -v md5sum > /dev/null 2>&1; then md5sum | cut -d' ' -f1; else md5 -q; fi
+    samtools view -@ "$t" --keep-tag Zz "$@" 2> "$messages" | cut -f1-9 | if command -v md5sum > /dev/null 2>&1; then md5sum | cut -d' ' -f1; else md5 -q; fi
 }
 
 # Tells whether samtools uses htslib 1.23 or later. Its CRAM reader can exchange the signs of the two template
@@ -165,8 +168,8 @@ reader_exchanges_signs() {
 #   compare_fields <accept the other sign: 1|0>
 compare_fields() {
     local t_half=$(( THREADS >= 4 ? THREADS / 2 - 1 : 0 ))
-    paste <(samtools view -@ "$t_half" "$BAM" 2> /dev/null | cut -f1-9 || : > "$WORK/fields_not_read") \
-          <(samtools view -@ "$t_half" --input-fmt-option "reference=$REF" "$CRAM" 2> /dev/null | cut -f1-9 || : > "$WORK/fields_not_read") |
+    paste <(samtools view -@ "$t_half" --keep-tag Zz "$BAM" 2> /dev/null | cut -f1-9 || : > "$WORK/fields_not_read") \
+          <(samtools view -@ "$t_half" --keep-tag Zz --input-fmt-option "reference=$REF" --input-fmt-option "required_fields=511" "$CRAM" 2> /dev/null | cut -f1-9 || : > "$WORK/fields_not_read") |
         awk -F'\t' -v accept="$1" '
             function record(start,    text, i) {
                 text = $start
@@ -327,6 +330,11 @@ is_number "$THREADS" && (( THREADS >= 1 )) || THREADS=1
 T_SINGLE=$(( THREADS > 1 ? THREADS - 1 : 0 ))
 MD5_SLOTS=$(( THREADS < 3 ? THREADS : 3 ))
 
+CHECK_BAM_MD5=true
+if [[ "$IMMUTABLE_BAM" == true && -z "$BAM_MD5_FILE" ]]; then
+    CHECK_BAM_MD5=false
+fi
+
 # The md5 sums are taken before the checks (bounded to $MD5_SLOTS concurrent workers) and
 # again after them, so that they belong to the exact bytes that the checks read.
 wait_for_slot "$MD5_SLOTS"
@@ -335,9 +343,11 @@ ACTIVE_PIDS+=($!)
 wait_for_slot "$MD5_SLOTS"
 file_md5 "$CRAM.crai" > "$WORK/index_md5_before" 2> /dev/null &
 ACTIVE_PIDS+=($!)
-wait_for_slot "$MD5_SLOTS"
-file_md5 "$BAM" > "$WORK/bam_md5_before" &
-ACTIVE_PIDS+=($!)
+if [[ "$CHECK_BAM_MD5" == true ]]; then
+    wait_for_slot "$MD5_SLOTS"
+    file_md5 "$BAM" > "$WORK/bam_md5_before" &
+    ACTIVE_PIDS+=($!)
+fi
 wait_all_jobs
 md5_before=$(cat "$WORK/md5_before" 2>/dev/null || true)
 index_md5_before=$(cat "$WORK/index_md5_before" 2>/dev/null || true)
@@ -345,13 +355,20 @@ bam_md5_before=$(cat "$WORK/bam_md5_before" 2>/dev/null || true)
 
 # Partition concurrency and per-command extra threads (-@ N = N extra threads beyond main)
 # across the 7 independent read-only check jobs so total threads stay within $THREADS.
+# On >=12 threads, launch all 6 full-file passes concurrently in a single wave.
 if (( THREADS <= 4 )); then
     MAX_WORKERS=$THREADS
     T_JOB_EXTRA=0
     T_FQ_IMPORT=0
     T_FQ_CHK=0
 else
-    MAX_WORKERS=$(( THREADS >= 10 ? 5 : 4 ))
+    if (( THREADS >= 12 )); then
+        MAX_WORKERS=6
+    elif (( THREADS >= 10 )); then
+        MAX_WORKERS=5
+    else
+        MAX_WORKERS=4
+    fi
     per_worker=$(( THREADS / MAX_WORKERS ))
     T_JOB_EXTRA=$(( per_worker > 1 ? per_worker - 1 : 0 ))
     if (( per_worker >= 4 )); then
@@ -400,10 +417,10 @@ wait_for_slot "$MAX_WORKERS"
 ) &
 ACTIVE_PIDS+=($!)
 
-# Job 7: CRAM first-nine-fields MD5 in file order
+# Job 7: CRAM first-nine-fields MD5 in file order (required_fields=511 = 0x1ff skips decoding SEQ/QUAL/tags)
 wait_for_slot "$MAX_WORKERS"
 (
-    alignment_fields "$T_JOB_EXTRA" "$WORK/cram_fields.err" --input-fmt-option "reference=$REF" "$CRAM" > "$WORK/cram_fields.md5"
+    alignment_fields "$T_JOB_EXTRA" "$WORK/cram_fields.err" --input-fmt-option "reference=$REF" --input-fmt-option "required_fields=511" "$CRAM" > "$WORK/cram_fields.md5"
     echo $? > "$WORK/cram_fields.rc"
 ) &
 ACTIVE_PIDS+=($!)
@@ -669,9 +686,11 @@ ACTIVE_PIDS+=($!)
 wait_for_slot "$MD5_SLOTS"
 file_md5 "$CRAM.crai" > "$WORK/index_md5_after" 2> /dev/null &
 ACTIVE_PIDS+=($!)
-wait_for_slot "$MD5_SLOTS"
-file_md5 "$BAM" > "$WORK/bam_md5_after" &
-ACTIVE_PIDS+=($!)
+if [[ "$CHECK_BAM_MD5" == true ]]; then
+    wait_for_slot "$MD5_SLOTS"
+    file_md5 "$BAM" > "$WORK/bam_md5_after" &
+    ACTIVE_PIDS+=($!)
+fi
 wait_all_jobs
 md5_after=$(cat "$WORK/md5_after" 2>/dev/null || true)
 if ! is_md5 "$md5_before" || [[ "$md5_before" != "$md5_after" ]]; then
@@ -681,9 +700,11 @@ index_md5_after=$(cat "$WORK/index_md5_after" 2>/dev/null || true)
 if ! is_md5 "$index_md5_before" || [[ "$index_md5_before" != "$index_md5_after" ]]; then
     note index fail "the index changed while the CRAM file was checked, or it has no md5 sum (before '$index_md5_before', after '$index_md5_after')"
 fi
-bam_md5_after=$(cat "$WORK/bam_md5_after" 2>/dev/null || true)
-if ! is_md5 "$bam_md5_before" || [[ "$bam_md5_before" != "$bam_md5_after" ]]; then
-    note alignments fail "the BAM file changed while the CRAM file was checked, or it has no md5 sum (before '$bam_md5_before', after '$bam_md5_after')"
+if [[ "$CHECK_BAM_MD5" == true ]]; then
+    bam_md5_after=$(cat "$WORK/bam_md5_after" 2>/dev/null || true)
+    if ! is_md5 "$bam_md5_before" || [[ "$bam_md5_before" != "$bam_md5_after" ]]; then
+        note alignments fail "the BAM file changed while the CRAM file was checked, or it has no md5 sum (before '$bam_md5_before', after '$bam_md5_after')"
+    fi
 fi
 
 if (( ${#failed_checks[@]} > 0 )); then

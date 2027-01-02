@@ -57,6 +57,7 @@ nextflow_pipeline {
                 fasta         = "${projectDir}/tests/testdata/genome/genome.fa"
                 gtf           = "${projectDir}/tests/testdata/genome/annotation.gtf"
                 gff           = null
+                coverage_tool = 'deeptools'
                 skip_coverage = false
                 skip_multiqc  = true
             }
@@ -119,6 +120,7 @@ nextflow_pipeline {
                 fasta         = "${projectDir}/tests/testdata/genome/genome.fa"
                 gtf           = "${projectDir}/tests/testdata/genome/annotation.gtf"
                 gff           = null
+                coverage_tool = 'deeptools'
                 skip_coverage = false
                 skip_multiqc  = true
             }

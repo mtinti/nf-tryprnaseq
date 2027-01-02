@@ -1,0 +1,86 @@
+nextflow_pipeline {
+
+    name "Test MOSDEPTH_COVERAGE + UCSC_BEDGRAPHTOBIGWIG fast coverage backend"
+    script "../main.nf"
+    tag "pipeline"
+    tag "ci"
+
+    def readBigWigSummary = { File bw ->
+        def raf = new java.io.RandomAccessFile(bw, 'r')
+        try {
+            def hdr = new byte[64]
+            raf.readFully(hdr)
+            def bb = java.nio.ByteBuffer.wrap(hdr).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+            assert bb.getInt(0) == (int) 0x888FFC26
+            long totalSummaryOffset = bb.getLong(44)
+            raf.seek(totalSummaryOffset)
+            def sumBytes = new byte[40]
+            raf.readFully(sumBytes)
+            def sb = java.nio.ByteBuffer.wrap(sumBytes).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+            return [ basesCovered: sb.getLong(0), sumData: sb.getDouble(24) ]
+        } finally {
+            raf.close()
+        }
+    }
+
+    test("coverage_tool mosdepth with BPM and ignore_duplicates produces valid BigWigs with unique <= all") {
+
+        when {
+            params {
+                outdir                     = "$outputDir"
+                input                      = "${projectDir}/tests/testdata/samplesheet_test.csv"
+                fasta                      = "${projectDir}/tests/testdata/genome/genome.fa"
+                gtf                        = "${projectDir}/tests/testdata/genome/annotation.gtf"
+                gff                        = null
+                coverage_tool              = 'mosdepth'
+                coverage_normalize         = 'BPM'
+                coverage_ignore_duplicates = true
+                write_cram                 = false
+                skip_multiqc               = true
+            }
+        }
+
+        then {
+            assert workflow.success
+            def tasks = workflow.trace.tasks().collect { it.name }
+            def peAll  = readBigWigSummary(file("$outputDir/coverage/all/PE_REV_all.bigWig"))
+            def peUniq = readBigWigSummary(file("$outputDir/coverage/unique/PE_REV_unique.bigWig"))
+            def ontAll = readBigWigSummary(file("$outputDir/coverage/all/ONT_LONG_all.bigWig"))
+            def ontUnq = readBigWigSummary(file("$outputDir/coverage/unique/ONT_LONG_unique.bigWig"))
+
+            assertAll(
+                { assert tasks.any { it.contains('MOSDEPTH_COVERAGE') } },
+                { assert tasks.any { it.contains('UCSC_BEDGRAPHTOBIGWIG_ALL') } },
+                { assert tasks.any { it.contains('UCSC_BEDGRAPHTOBIGWIG_UNIQUE') } },
+                { assert !tasks.any { it.contains('BAMCOVERAGE') } },
+                { assert peAll.basesCovered == 13500 && peUniq.basesCovered == 13500 },
+                { assert peAll.sumData > peUniq.sumData && peUniq.sumData > 0.0 },
+                { assert ontAll.basesCovered == 13500 && ontUnq.basesCovered == 13500 },
+                { assert ontAll.sumData > ontUnq.sumData && ontUnq.sumData > 0.0 }
+            )
+        }
+    }
+
+    test("coverage_tool mosdepth rejects unsupported RPGC normalization cleanly at startup") {
+
+        when {
+            params {
+                outdir             = "$outputDir"
+                input              = "${projectDir}/tests/testdata/samplesheet_test.csv"
+                fasta              = "${projectDir}/tests/testdata/genome/genome.fa"
+                gtf                = "${projectDir}/tests/testdata/genome/annotation.gtf"
+                gff                = null
+                coverage_tool      = 'mosdepth'
+                coverage_normalize = 'RPGC'
+                skip_coverage      = false
+                skip_multiqc       = true
+            }
+        }
+
+        then {
+            assert workflow.failed
+            assert workflow.stdout.join("\n").contains("RPGC is not supported with --coverage_tool mosdepth") ||
+                   workflow.stderr.join("\n").contains("RPGC is not supported with --coverage_tool mosdepth")
+        }
+    }
+}

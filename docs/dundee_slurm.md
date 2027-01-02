@@ -27,7 +27,7 @@ python3 /path/to/nf-tryprnaseq/bin/convert_myrnaseq_csv.py \
 
 ## 2. Mode A — Single Slurm job (1–15 local samples)
 
-Runs the full cohort inside one Slurm allocation and emits merged `counts/`, `coverage/`, `cram/`, and `multiqc/multiqc_report.html` directly:
+Runs the full cohort inside one Slurm allocation and emits merged `counts/`, `coverage/`, `cram/`, and `multiqc/multiqc_report.html` directly. When a samplesheet contains more than one sample (`SLURM_CPUS_PER_TASK >= 10`), `submit_nextflow_slurm.sh` automatically reserves 2 CPUs (`TRYPRNASEQ_RESERVE_IO_CPUS=2`) so `DOWNLOAD_FASTQ`/`FASTP` for queued samples overlap cleanly with `BOWTIE2_ALIGN` (up to 48 threads on `hpc-ddu-gpu-[001-008]`, which have 48 physical cores / 96 SMT hardware threads):
 
 ```bash
 PIPELINE_DIR=/path/to/nf-tryprnaseq \
