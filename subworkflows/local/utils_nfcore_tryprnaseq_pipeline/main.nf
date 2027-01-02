@@ -73,6 +73,12 @@ workflow PIPELINE_INITIALISATION {
     if (params.aligner == 'bowtie2' && params.star_index) {
         log.warn("Parameter --star_index is ignored when --aligner bowtie2 is selected (pass --bowtie2_index for a pre-built Bowtie2 index).")
     }
+    if (params.aligner == 'star' && params.min_mapping_quality != null && params.min_mapping_quality != 2) {
+        log.warn("Parameter --min_mapping_quality (${params.min_mapping_quality}) has no effect on Illumina alignments when --aligner star is selected; STAR unique filtering uses --min_mapping_quality_star (${params.min_mapping_quality_star}).")
+    }
+    if (params.aligner == 'bowtie2' && params.min_mapping_quality_star != null && params.min_mapping_quality_star != 255) {
+        log.warn("Parameter --min_mapping_quality_star (${params.min_mapping_quality_star}) has no effect when --aligner bowtie2 is selected; Bowtie2 unique filtering uses --min_mapping_quality (${params.min_mapping_quality}).")
+    }
 
     //
     // Parse and strictly validate the entire samplesheet before launching any process
@@ -175,7 +181,7 @@ def validateStarIndexDir(String index_dir_path) {
     }
     def required_files = [
         'Genome', 'SA', 'SAindex', 'chrName.txt', 'chrLength.txt',
-        'chrNameLength.txt', 'genomeParameters.txt'
+        'chrStart.txt', 'chrNameLength.txt', 'genomeParameters.txt'
     ]
     def missing_or_empty = []
     required_files.each { name ->

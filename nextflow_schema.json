@@ -94,7 +94,7 @@
                     "type": "string",
                     "default": "bowtie2",
                     "enum": ["bowtie2", "star"],
-                    "description": "Short-read (Illumina) genomic aligner: 'bowtie2' (default; used by myrnaseq_compat) or intronless 'star' (10x-30x faster on diploid genomes; ESAG-tuned EndToEnd + sr2 + 3% mismatch cap defaults)."
+                    "description": "Short-read (Illumina) genomic aligner: 'bowtie2' (default; used by myrnaseq_compat) or optional, experimental intronless 'star' (measured ~2x-11x faster alignment at 32 cores across diploid Tb427v12 samples; do not mix Bowtie2 and STAR runs in one cohort; see studies/star_vs_bowtie2/README.md)."
                 },
                 "fastp_detect_adapter_for_pe": {
                     "type": "boolean",
@@ -109,7 +109,7 @@
                 "star_args": {
                     "type": "string",
                     "default": "--alignIntronMax 1 --alignMatesGapMax 1000 --alignEndsType EndToEnd --outFilterMultimapScoreRange 2 --outFilterMismatchNmax 999 --outFilterMismatchNoverReadLmax 0.03 --winAnchorMultimapNmax 1000 --outFilterMultimapNmax 200 --outSAMmultNmax 1 --outSAMprimaryFlag OneBestScore --outMultimapperOrder Random",
-                    "description": "Extra arguments passed to STAR alignment when --aligner star is selected."
+                    "description": "Extra arguments passed to STAR alignment when --aligner star is selected. Note: with multi-threaded --outMultimapperOrder Random (default, balancing diploid haplotype ties), unique counts/coverage are deterministic while all-reads counts/coverage vary slightly across runs; use --outMultimapperOrder Old_2.4 for repeatable all-reads counts (with first-contig tie bias)."
                 },
                 "minimap2_preset": {
                     "type": "string",
@@ -147,7 +147,7 @@
                     "type": "integer",
                     "default": 255,
                     "minimum": 0,
-                    "description": "Minimum MAPQ threshold for unique-reads quantification and coverage of STAR short-read (Illumina) samples (default 255 selects NH=1 unique alignments; STAR assigns MAPQ 3 to NH=2)."
+                    "description": "Minimum MAPQ threshold for unique-reads quantification and coverage of STAR short-read (Illumina) samples (default 255 selects NH=1 unique alignments; STAR assigns MAPQ 3 to NH=2, so 255 keeps NH=2 multi-mappers out of unique coverage tracks and aligns featureCounts unique MAPQ filtering)."
                 },
                 "min_mapping_quality_nanopore": {
                     "type": "integer",

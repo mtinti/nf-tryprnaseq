@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
-"""Evaluate read-by-read ESAG placement accuracy from featureCounts -R CORE output.
+"""Evaluate read-by-read ESAG placement accuracy against a fixed input-derived truth set.
 
-Parses simulated fragment origin names of the form `<origin>:<start>:<end>:<strand>:<copy>`
-against `origin_features.tsv` and `origins.tsv` (from the ESAG placement truth set) and
-tallies per-BES sensitivity, cross-BES misassignment, BES1->silent-BES leakage, and
-SECOND-source (non-BES Lister 427 competing region) bleed-through into BES ESAGs.
+Reads EVERY simulated fragment header directly from `--input-fastq` so the ground-truth
+denominator (`true_bes_frags` and per-gene `true_frags`) is strictly invariant across
+aligners and filter settings, regardless of whether an aligner drops unmapped records.
+Missing fragments are explicitly tallied (`missing_frags`) and counted as misses;
+duplicate fragment records in featureCounts CORE output are tallied (`dup_frags`) and
+deduplicated so no fragment is counted twice.
 """
 
 from __future__ import annotations
@@ -12,6 +14,7 @@ from __future__ import annotations
 import argparse
 import bisect
 import csv
+import gzip
 import os
 from collections import Counter
 
@@ -58,9 +61,26 @@ class OriginTruth:
         )
 
 
+def open_text(path: str):
+    return gzip.open(path, "rt", encoding="utf-8") if path.endswith(".gz") else open(path, "r", encoding="utf-8")
+
+
+def load_input_read_names(fq_path: str) -> set[str]:
+    names: set[str] = set()
+    with open_text(fq_path) as fh:
+        for i, line in enumerate(fh):
+            if i % 4 == 0:
+                raw = line[1:].strip().split()[0]
+                if raw.endswith("/1") or raw.endswith("/2"):
+                    raw = raw[:-2]
+                names.add(raw)
+    return names
+
+
 def main() -> int:
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--core", required=True, help="featureCounts -R CORE assignment file")
+    p.add_argument("--input-fastq", required=True, help="Input R1/SE FASTQ (.gz or plain) defining the fixed truth population")
     p.add_argument("--features", required=True, help="Path to origin_features.tsv")
     p.add_argument("--origins", required=True, help="Path to origins.tsv")
     p.add_argument("--out-summary", required=True, help="Summary TSV path (appended)")
@@ -85,7 +105,23 @@ def main() -> int:
             if origin_group.get(r["origin"]) == "bes":
                 bes_genes[r["gene"]] = r["origin"]
 
+    # Build fixed input-derived truth denominator over ALL simulated input fragments
+    input_names = load_input_read_names(args.input_fastq)
     true_bes_total = 0
+    g_true_tot: Counter[str] = Counter()
+    for rname in input_names:
+        origin, start, end, _strand, _copy = parse_name(rname)
+        tgenes = truth.true_genes(origin, start, end, read_len, paired)
+        tbes = [g for g in tgenes if g in bes_genes]
+        if tbes:
+            true_bes_total += 1
+            for g in tbes:
+                g_true_tot[g] += 1
+
+    # Read CORE assignments, tracking duplicates and missing input fragments
+    seen_core: set[str] = set()
+    dup_frags = 0
+    extra_frags = 0
     true_bes_correct = 0
     bes_count_total = 0
     bes_count_correct = 0
@@ -95,7 +131,6 @@ def main() -> int:
     bes_wrong_from_second = 0
     bes_wrong_near_other = 0
 
-    g_true_tot: Counter[str] = Counter()
     g_true_hit: Counter[str] = Counter()
     g_cnt_tot: Counter[str] = Counter()
     g_cnt_wrong: Counter[str] = Counter()
@@ -106,20 +141,32 @@ def main() -> int:
         for line in fh:
             parts = line.rstrip("\n").split("\t")
             rname, status = parts[0], parts[1]
+            if rname.endswith("/1") or rname.endswith("/2"):
+                rname = rname[:-2]
+            if rname in seen_core:
+                dup_frags += 1
+                continue
+            seen_core.add(rname)
+            if rname not in input_names:
+                extra_frags += 1
+                continue
+
+            if status != "Assigned":
+                continue
+
             assigned_str = parts[3] if len(parts) > 3 else ""
+            assigned = [g for g in assigned_str.split(",") if g]
+            if not assigned:
+                continue
+
             origin, start, end, _strand, _copy = parse_name(rname)
             tgenes = truth.true_genes(origin, start, end, read_len, paired)
             tset = set(tgenes)
             ogroup = origin_group.get(origin, "other")
-
-            assigned = [g for g in assigned_str.split(",") if g] if status == "Assigned" else []
             aset = set(assigned)
 
             true_bes = [g for g in tgenes if g in bes_genes]
             if true_bes:
-                true_bes_total += 1
-                for g in true_bes:
-                    g_true_tot[g] += 1
                 hits = aset & set(true_bes)
                 if hits:
                     true_bes_correct += 1
@@ -153,12 +200,18 @@ def main() -> int:
                     else:
                         bes_wrong_near_other += 1
 
+    missing_frags = len(input_names - seen_core)
+    if extra_frags:
+        raise ValueError(f"Found {extra_frags} unexpected read IDs in {args.core} absent from {args.input_fastq}")
+
     sens_list = sorted(g_true_hit[g] / g_true_tot[g] for g in bes_genes if g_true_tot[g] > 0)
     med_sens = sens_list[len(sens_list) // 2] if sens_list else 0.0
     ge20_sens = sum(1 for x in sens_list if x >= 0.20)
 
     hdr = [
-        "kind", "error", "setting", "n_bes_genes", "true_bes_frags",
+        "kind", "error", "setting", "n_bes_genes",
+        "input_frags_total", "missing_frags", "dup_frags",
+        "true_bes_frags", "true_bes_recovered_frags",
         "sens_overall_pct", "sens_median_gene_pct", "n_genes_sens_ge20",
         "bes_counts_total", "bes_counts_correct", "bes_wrong_other_bes",
         "bes_wrong_from_BES1", "bes_wrong_from_SECOND", "bes_wrong_same_bes", "bes_wrong_near_other",
@@ -175,7 +228,9 @@ def main() -> int:
         if write_hdr:
             w.writerow(hdr)
         w.writerow([
-            args.kind, args.error, args.setting, len(sens_list), true_bes_total,
+            args.kind, args.error, args.setting, len(sens_list),
+            len(input_names), missing_frags, dup_frags,
+            true_bes_total, true_bes_correct,
             f"{100.0 * true_bes_correct / max(true_bes_total, 1):.2f}",
             f"{100.0 * med_sens:.2f}",
             ge20_sens,

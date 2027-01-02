@@ -51,11 +51,24 @@ EOF_SIZING
         --genomeSAindexNbases "\$SA_INDEX" \\
         --genomeChrBinNbits "\$CHR_BIN_NBITS" \\
         ${args}
+
+    # Record per-contig sequence digests (SN, LN, M5) for pre-built index provenance checks
+    samtools dict "${fasta}" | awk -F'\\t' '
+        \$1 == "@SQ" {
+            sn = ""; ln = ""; m5 = ""
+            for (i = 2; i <= NF; i++) {
+                if (\$i ~ /^SN:/) sn = substr(\$i, 4)
+                else if (\$i ~ /^LN:/) ln = substr(\$i, 4)
+                else if (\$i ~ /^M5:/) m5 = tolower(substr(\$i, 4))
+            }
+            if (ln + 0 > 0) print sn "\\t" ln "\\t" m5
+        }
+    ' > star/reference_sequences.tsv
     """
 
     stub:
     """
     mkdir -p star
-    touch star/Genome star/SA star/SAindex star/chrName.txt star/chrLength.txt star/chrNameLength.txt star/genomeParameters.txt
+    touch star/Genome star/SA star/SAindex star/chrName.txt star/chrLength.txt star/chrStart.txt star/chrNameLength.txt star/genomeParameters.txt star/reference_sequences.tsv
     """
 }

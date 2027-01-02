@@ -199,7 +199,7 @@ nextflow_pipeline {
         setup {
             def badIdx = new File("$outputDir/bad_star_idx")
             badIdx.mkdirs()
-            ['Genome', 'SA', 'SAindex', 'chrName.txt', 'chrLength.txt', 'genomeParameters.txt'].each { name ->
+            ['Genome', 'SA', 'SAindex', 'chrName.txt', 'chrLength.txt', 'chrStart.txt', 'genomeParameters.txt'].each { name ->
                 new File(badIdx, name).text = "dummy\n"
             }
             new File(badIdx, 'chrNameLength.txt').text = "WRONG_CONTIG\t9999\n"
@@ -228,9 +228,137 @@ nextflow_pipeline {
         then {
             assert workflow.failed
             def tasks = workflow.trace.tasks().collect { it.name }
+            def allOut = (workflow.stdout + workflow.stderr).join('\n')
             assertAll(
                 { assert tasks.any { it.contains('VALIDATE_STAR_INDEX') } },
-                { assert !tasks.any { it.contains('STAR_ALIGN') } }
+                { assert !tasks.any { it.contains('STAR_ALIGN') } },
+                { assert allOut.contains('contig names/lengths do not match reference FASTA') }
+            )
+        }
+    }
+
+    test("Fails fast when pre-built --star_index has identical contig names and lengths but different base sequence") {
+
+        setup {
+            // Build a real STAR index from genome.fa (no reference_sequences.tsv -> simulates external index)
+            def idxDir = new File("$outputDir/external_star_idx")
+            idxDir.mkdirs()
+            def buildCmd = [
+                'docker', 'run', '--rm',
+                '-v', "${projectDir}/tests/testdata/genome:/ref:ro",
+                '-v', "${idxDir.absolutePath}:/idx",
+                'community.wave.seqera.io/library/htslib_samtools_star_gawk:ae438e9a604351a4',
+                'STAR', '--runMode', 'genomeGenerate', '--runThreadN', '2',
+                '--genomeDir', '/idx', '--genomeFastaFiles', '/ref/genome.fa',
+                '--genomeSAindexNbases', '5', '--genomeChrBinNbits', '12'
+            ]
+            def p = new ProcessBuilder(buildCmd.collect { it.toString() }).redirectErrorStream(true).start()
+            def bout = p.inputStream.text
+            assert p.waitFor() == 0 : "Failed to build external STAR index:\n${bout}"
+
+            // Mutate bases in a disposable FASTA copy while preserving exact contig names and lengths
+            def origLines = file("${projectDir}/tests/testdata/genome/genome.fa").readLines()
+            def mutated = origLines.collect { line ->
+                line.startsWith('>') ? line : line.tr('ACGTacgt', 'TGCAtgca')
+            }
+            def mutFa = new File("$outputDir/mutated_same_len.fa")
+            mutFa.text = mutated.join('\n') + '\n'
+
+            def csv = new File("$outputDir/mut_seq.csv")
+            csv.text = [
+                "sample,fastq_1,fastq_2,read_type,strandedness,md5_1,md5_2",
+                "SE_FWD,${projectDir}/tests/testdata/reads/se_fwd.fastq.gz,,single,forward,,"
+            ].join('\n') + '\n'
+        }
+
+        when {
+            params {
+                outdir        = "$outputDir"
+                input         = "$outputDir/mut_seq.csv"
+                fasta         = "$outputDir/mutated_same_len.fa"
+                gtf           = "${projectDir}/tests/testdata/genome/annotation.gtf"
+                gff           = null
+                aligner       = 'star'
+                star_index    = "$outputDir/external_star_idx"
+                skip_coverage = true
+                skip_multiqc  = true
+            }
+        }
+
+        then {
+            assert workflow.failed
+            def tasks = workflow.trace.tasks().collect { it.name }
+            def allOut = (workflow.stdout + workflow.stderr).join('\n')
+            assertAll(
+                { assert tasks.any { it.contains('VALIDATE_STAR_INDEX') } },
+                { assert !tasks.any { it.contains('STAR_ALIGN') } },
+                { assert allOut.contains('STAR index sequence mismatch on contig [test_genome] near base 1') }
+            )
+        }
+    }
+
+    test("STAR warns on ignored --min_mapping_quality and repeats deterministically with Old_2.4") {
+
+        setup {
+            def csv = new File("$outputDir/repeat.csv")
+            csv.parentFile.mkdirs()
+            csv.text = [
+                "sample,fastq_1,fastq_2,read_type,strandedness,md5_1,md5_2,library",
+                "PE_REV,${projectDir}/tests/testdata/reads/pe_rev_R1.fastq.gz,${projectDir}/tests/testdata/reads/pe_rev_R2.fastq.gz,paired,reverse,,,lib_pe",
+                "SE_FWD,${projectDir}/tests/testdata/reads/se_fwd.fastq.gz,,single,forward,,,lib_se"
+            ].join('\n') + '\n'
+        }
+
+        when {
+            params {
+                outdir              = "$outputDir/run1"
+                input               = "$outputDir/repeat.csv"
+                fasta               = "${projectDir}/tests/testdata/genome/genome.fa"
+                gtf                 = "${projectDir}/tests/testdata/genome/annotation.gtf"
+                gff                 = null
+                aligner             = 'star'
+                min_mapping_quality = 10
+                star_args           = '--alignIntronMax 1 --alignMatesGapMax 1000 --alignEndsType EndToEnd --outFilterMultimapScoreRange 2 --outFilterMismatchNmax 999 --outFilterMismatchNoverReadLmax 0.03 --winAnchorMultimapNmax 1000 --outFilterMultimapNmax 200 --outSAMmultNmax 1 --outSAMprimaryFlag OneBestScore --outMultimapperOrder Old_2.4'
+                write_cram          = false
+                skip_coverage       = true
+                skip_multiqc        = true
+            }
+        }
+
+        then {
+            assert workflow.success
+            def combinedLog = (workflow.stdout + workflow.stderr).join('\n')
+            assert combinedLog.contains('min_mapping_quality (10) has no effect')
+
+            // Run a second independent execution with Old_2.4 and verify bitwise identical all & unique matrices
+            def isArm = System.getProperty('os.arch').toLowerCase().contains('aarch64') ||
+                        System.getProperty('os.arch').toLowerCase().contains('arm')
+            def prof  = isArm ? 'test,docker,arm' : 'test,docker'
+            def launchDir = file("$outputDir").parentFile
+            def pb = new ProcessBuilder([
+                'nextflow', 'run', "${projectDir}/main.nf",
+                '-profile', prof,
+                '-work-dir', "$outputDir/work_run2",
+                '--input', "$outputDir/repeat.csv",
+                '--fasta', "${projectDir}/tests/testdata/genome/genome.fa",
+                '--gtf', "${projectDir}/tests/testdata/genome/annotation.gtf",
+                '--outdir', "$outputDir/run2",
+                '--aligner', 'star',
+                '--star_args', '--alignIntronMax 1 --alignMatesGapMax 1000 --alignEndsType EndToEnd --outFilterMultimapScoreRange 2 --outFilterMismatchNmax 999 --outFilterMismatchNoverReadLmax 0.03 --winAnchorMultimapNmax 1000 --outFilterMultimapNmax 200 --outSAMmultNmax 1 --outSAMprimaryFlag OneBestScore --outMultimapperOrder Old_2.4',
+                '--write_cram', 'false',
+                '--skip_coverage', 'true',
+                '--skip_multiqc', 'true'
+            ].collect { it.toString() })
+            pb.directory(launchDir)
+            pb.environment().put('NXF_ANSI_LOG', 'false')
+            pb.redirectErrorStream(true)
+            def proc = pb.start()
+            def out2 = proc.inputStream.text
+            assert proc.waitFor() == 0 : "Second STAR run failed:\n${out2}"
+
+            assertAll(
+                { assert file("$outputDir/run1/counts/all_counts_matrix.tsv").text == file("$outputDir/run2/counts/all_counts_matrix.tsv").text },
+                { assert file("$outputDir/run1/counts/unique_counts_matrix.tsv").text == file("$outputDir/run2/counts/unique_counts_matrix.tsv").text }
             )
         }
     }
